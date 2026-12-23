@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>排課小幫手</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;background:#f3f7fc;color:#25364a;line-height:1.6}
+main{max-width:1000px;margin:auto;padding:16px 12px 48px}
+a{color:#3978bd}
+h1{color:#244b76;margin:6px 0}
+h2{color:#244b76;font-size:19px;margin:0 0 6px}
+.card{background:#fff;border:1px solid #e2eaf4;border-radius:16px;padding:16px;margin-top:14px}
+textarea{width:100%;font:14px/1.5 monospace;padding:10px;border:1px solid #d6e1ef;border-radius:10px}
+select,input[type=number]{font:inherit;padding:8px;border:1px solid #d6e1ef;border-radius:8px}
+button,.file{font:inherit;font-weight:bold;background:#3978bd;color:#fff;border:0;border-radius:10px;padding:9px 16px;cursor:pointer;margin:6px 6px 0 0;display:inline-block}
+button:disabled{opacity:.5;cursor:default}
+.note{color:#64748b;font-size:14px}
+#report{white-space:pre-wrap;font-weight:bold;margin-top:8px}
+table{width:100%;border-collapse:collapse;table-layout:fixed;background:#fff;margin-top:8px}
+th,td{border:1px solid #9fb3cb;text-align:center;padding:4px;height:52px;font-size:14px;overflow:hidden}
+th{background:#e6f0fc;height:auto}
+td small{display:block;color:#64748b}
+td.off{background:#e9edf2}
+td.sel{outline:3px solid #e8590c;outline-offset:-3px}
+td.lock{background:#fff4d6}
+.sheet h3{margin:14px 0 0;text-align:center}
+@media print{body{background:#fff}.noprint{display:none!important}.card{border:0;padding:0}.sheet{break-inside:avoid;page-break-inside:avoid}.sheet:nth-child(2n){break-after:page}main{max-width:none;padding:0}}
+</style>
+</head>
+<body>
+<main>
+<div class="noprint">
+<a href="index.html">← 回教師 AI 工具箱</a>
+<h1>🗓️ 排課小幫手</h1>
+<div class="note">資料只在您的瀏覽器中計算，不會上傳。可直接從 Excel 複製貼上。</div>
+<div class="card">
+<h2>1. 配課資料</h2>
+<div class="note">每行一筆：<b>班級,科目,老師,每週節數,連堂次數,專科教室,固定時段</b>（後三欄可省略）<br>固定時段寫法：<code>三1</code> 表示週三第 1 節，多個用空格分開。</div>
+<textarea id="lessons" rows="10" aria-label="配課資料"></textarea>
+<label class="file">匯入 CSV<input type="file" id="f1" accept=".csv,.txt" hidden></label>
+<button type="button" id="sample">載入 40 班範例</button>
+</div>
+<div class="card">
+<h2>2. 不排課時段</h2>
+<div class="note">每行一筆：<b>對象,時段</b>。對象可以是老師或班級，<code>1*</code> 代表所有 1 開頭的班級。<br>時段例如 <code>三下午</code>、<code>五上午</code>、<code>一</code>（整天）、<code>二3</code>。多個用空格分開。</div>
+<textarea id="rules" rows="6" aria-label="不排課時段"></textarea>
+<p>每天節數 <input type="number" id="per" min="4" max="10" value="7">　上午節數 <input type="number" id="am" min="1" max="8" value="4"></p>
+<button type="button" id="run">開始排課</button>
+<button type="button" id="stop" disabled>停止</button>
+<div id="report" role="status"></div>
+</div>
+</div>
+<div class="card" id="result" hidden>
+<div class="noprint">
+<h2>3. 課表</h2>
+<select id="kind" aria-label="檢視方式"><option value="c">班級課表</option><option value="t">教師課表</option><option value="r">專科教室</option></select>
+<select id="who" aria-label="選擇對象"></select>
+<div>
+<button type="button" id="print">列印這張</button>
+<button type="button" id="printAll">列印這一類全部</button>
+<button type="button" id="csv">匯出 CSV</button>
+</div>
+<div class="note">微調：在班級課表點一節課，再點另一個時段即可搬移或對調，衝堂時會擋下來。黃底是固定時段。</div>
+<div id="tip" role="status" style="font-weight:bold"></div>
+</div>
+<div id="view"></div>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const DAYS = "一二三四五";
+let P = 7, AM = 4, lessons = [], off = new Map(), pos = [], busy = new Map(), running = false, picked = null;
+const split = line => line.split(line.includes("\t") ? "\t" : /[,，]/).map(s => s.trim());
+const slotName = s => "週" + DAYS[Math.floor(s / P)] + "第" + (s % P + 1) + "節";
+
+function parseSlots(text) {
+  const out = [];
+  for (const tok of text.split(/[\s、;；]+/).filter(Boolean)) {
+    const m = tok.replace(/^週/, "").match(/^([一二三四五])(上午|下午|\d+)?$/);
+    if (!m) throw "看不懂時段「" + tok + "」";
+    const d = DAYS.indexOf(m[1]);
+    for (let p = 0; p < P; p++) {
+      if (!m[2] || (m[2] === "上午" && p < AM) || (m[2] === "下午" && p >= AM) || Number(m[2]) === p + 1) out.push(d * P + p);
+    }
+    if (/^\d+$/.test(m[2] || "") && (+m[2] < 1 || +m[2] > P)) throw "節次超出範圍「" + tok + "」";
+  }
+  return out;
+}
+
+function parse() {
+  P = +$("per").value; AM = +$("am").value;
+  if (!(P >= 4 && P <= 10 && AM >= 1 && AM < P)) throw "每天節數須為 4～10，上午節數要少於每天節數。";
+  const list = [], classes = new Set(), teachers = new Set();
+  $("lessons").value.split("\n").forEach((line, i) => {
+    if (!line.trim() || line.startsWith("班級")) return;
+    const [c, s, t, n, dbl, room, fix] = split(line);
+    const total = Number(n), blocks = Number(dbl || 0);
+    if (!c || !s || !t || !Number.isInteger(total) || total < 1 || !Number.isInteger(blocks) || blocks < 0 || blocks * 2 > total)
+      throw "配課第 " + (i + 1) + " 行格式有誤：" + line;
+    classes.add(c); teachers.add(t);
+    const fixed = fix ? parseSlots(fix) : [];
+    if (fixed.length > total) throw "配課第 " + (i + 1) + " 行固定時段比節數多。";
+    const base = {c, s, t, room: room || "", row: i};
+    fixed.forEach(f => list.push({...base, len: 1, fixed: f}));
+    let rest = total - fixed.length;
+    for (let b = 0; b < blocks && rest >= 2; b++, rest -= 2) list.push({...base, len: 2});
+    while (rest-- > 0) list.push({...base, len: 1});
+  });
+  if (!list.length) throw "請先輸入配課資料。";
+  const rules = new Map();
+  $("rules").value.split("\n").forEach((line, i) => {
+    if (!line.trim() || line.startsWith("對象")) return;
+    const [who, ...rest] = split(line), slots = parseSlots(rest.join(" "));
+    if (!who || !slots.length) throw "不排課第 " + (i + 1) + " 行格式有誤：" + line;
+    let keys = [];
+    if (who.endsWith("*")) keys = [...classes].filter(c => c.startsWith(who.slice(0, -1))).map(c => "c:" + c);
+    else { if (classes.has(who)) keys.push("c:" + who); if (teachers.has(who)) keys.push("t:" + who); }
+    if (!keys.length) throw "不排課第 " + (i + 1) + " 行找不到「" + who + "」。";
+    keys.forEach(k => { const set = rules.get(k) || new Set(); slots.forEach(s => set.add(s)); rules.set(k, set); });
+  });
+  return {list, rules};
+}
+
+const keysOf = l => ["c:" + l.c, "t:" + l.t].concat(l.room ? ["r:" + l.room] : []);
+const cells = k => { let a = busy.get(k); if (!a) busy.set(k, a = new Array(5 * P).fill(-1)); return a; };
+function put(i, s) { const l = lessons[i]; pos[i] = s; keysOf(l).forEach(k => { for (let d = 0; d < l.len; d++) cells(k)[s + d] = i; }); }
+function take(i) { const l = lessons[i], s = pos[i]; keysOf(l).forEach(k => { for (let d = 0; d < l.len; d++) cells(k)[s + d] = -1; }); pos[i] = -1; }
+function allowed(l, s) {   // 不排課、跨午休、超出當天
+  const p = s % P;
+  if (p + l.len > P || (l.len === 2 && p < AM && p + 1 >= AM)) return false;
+  return keysOf(l).every(k => { const o = off.get(k); if (!o) return true; for (let d = 0; d < l.len; d++) if (o.has(s + d)) return false; return true; });
+}
+function conflicts(i, s) {   // 排在 s 需要移開哪些課
+  const l = lessons[i], out = new Set();
+  keysOf(l).forEach(k => { for (let d = 0; d < l.len; d++) { const j = cells(k)[s + d]; if (j >= 0 && j !== i) out.add(j); } });
+  return out;
+}
+function sameDay(i, s) {   // 同班同科同一天已排的課
+  const l = lessons[i], day = Math.floor(s / P), a = cells("c:" + l.c), found = new Set();
+  for (let p = 0; p < P; p++) { const j = a[day * P + p]; if (j >= 0 && j !== i && lessons[j].s === l.s) found.add(j); }
+  return [...found];
+}
+
+function check(list) {
+  const errors = [], load = new Map();
+  list.forEach(l => keysOf(l).forEach(k => load.set(k, (load.get(k) || 0) + l.len)));
+  load.forEach((n, k) => {
+    const free = 5 * P - (off.get(k) || new Set()).size;
+    if (n > free) errors.push({c: "班級 ", t: "老師 ", r: "教室 "}[k[0]] + k.slice(2) + "：要排 " + n + " 節，但只有 " + free + " 節可排");
+  });
+  return errors;
+}
+
+async function solve() {
+  let data;
+  try { data = parse(); } catch (e) { $("report").textContent = "⚠️ " + e; return; }
+  lessons = data.list; off = data.rules; busy = new Map(); pos = lessons.map(() => -1); picked = null;
+  const errors = check(lessons);
+  if (errors.length) { $("report").textContent = "⚠️ 資料排不下，請先調整：\n" + errors.slice(0, 15).join("\n"); $("result").hidden = true; return; }
+  // 固定時段先放
+  for (let i = 0; i < lessons.length; i++) {
+    const l = lessons[i];
+    if (l.fixed === undefined) continue;
+    if (!allowed(l, l.fixed) || conflicts(i, l.fixed).size) { $("report").textContent = "⚠️ 固定時段衝突：" + l.c + " " + l.s + " " + l.t + " " + slotName(l.fixed); $("result").hidden = true; return; }
+    put(i, l.fixed);
+  }
+  const perDay = new Map();
+  lessons.forEach(l => { const k = l.c + "|" + l.s; perDay.set(k, (perDay.get(k) || 0) + 1); });
+  const limit = l => Math.ceil(perDay.get(l.c + "|" + l.s) / 5);
+  const domain = lessons.map(l => [...Array(5 * P).keys()].filter(s => allowed(l, s)));
+  const queue = lessons.map((_, i) => i).filter(i => pos[i] < 0).sort((a, b) => lessons[b].len - lessons[a].len || domain[a].length - domain[b].length);
+  const kicked = lessons.map(() => 0);
+  let best = null, steps = 0;
+  running = true; $("run").disabled = true; $("stop").disabled = false;
+  const started = Date.now();
+  while (queue.length && running && Date.now() - started < 90000) {
+    for (let n = 0; n < 400 && queue.length; n++, steps++) {
+      const i = queue.shift(), l = lessons[i];
+      let choice = -1, cost = Infinity, out = null;
+      for (const s of domain[i]) {
+        const set = conflicts(i, s), same = sameDay(i, s), extra = same.length + 1 - limit(l);
+        for (let e = 0; e < extra; e++) set.add(same[e]);
+        let c = Math.random() * .5;
+        for (const j of set) { if (lessons[j].fixed !== undefined) { c = Infinity; break; } c += 1 + kicked[j] * .2 + lessons[j].len - 1; }
+        if (c < cost) { cost = c; choice = s; out = set; }
+      }
+      if (choice < 0) { queue.push(i); continue; }
+      out.forEach(j => { if (pos[j] >= 0) { take(j); kicked[j]++; queue.push(j); } });
+      put(i, choice);
+    }
+    const missing = queue.reduce((a, i) => a + lessons[i].len, 0);
+    if (!best || missing < best.missing) best = {missing, pos: [...pos]};
+    $("report").textContent = "排課中…尚有 " + missing + " 節未排入";
+    await new Promise(r => setTimeout(r));
+  }
+  // 還原最好的一次
+  if (best && queue.length) { busy = new Map(); pos = lessons.map(() => -1); best.pos.forEach((s, i) => { if (s >= 0) put(i, s); }); }
+  running = false; $("run").disabled = false; $("stop").disabled = true;
+  const left = lessons.filter((_, i) => pos[i] < 0);
+  $("report").textContent = left.length
+    ? "⚠️ 有 " + left.reduce((a, l) => a + l.len, 0) + " 節排不進去（可放寬不排課時段後再試）：\n" + left.slice(0, 30).map(l => l.c + " " + l.s + " " + l.t + (l.len > 1 ? "（連堂）" : "")).join("\n")
+    : "✅ 排課完成！共 " + lessons.reduce((a, l) => a + l.len, 0) + " 節，沒有衝堂。";
+  $("result").hidden = false; fillWho();
+}
+
+const names = kind => [...new Set(lessons.map(l => kind === "c" ? l.c : kind === "t" ? l.t : l.room).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-Hant", {numeric: true}));
+function fillWho() { $("who").replaceChildren(...names($("kind").value).map(n => new Option(n, n))); picked = null; show(); }
+const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
+function sheet(kind, name) {
+  const box = el("div"), table = el("table"), head = el("tr"), a = cells(kind + ":" + name), o = off.get(kind + ":" + name);
+  box.className = "sheet";
+  box.appendChild(el("h3", name + { c: " 班課表", t: " 老師課表", r: " 使用表" }[kind]));
+  head.appendChild(el("th", "節"));
+  [...DAYS].forEach(d => head.appendChild(el("th", "週" + d)));
+  table.appendChild(head);
+  for (let p = 0; p < P; p++) {
+    const tr = el("tr"); tr.appendChild(el("th", p + 1));
+    for (let d = 0; d < 5; d++) {
+      const s = d * P + p, i = a[s], td = el("td");
+      td.dataset.s = s;
+      if (i >= 0) {
+        const l = lessons[i];
+        td.appendChild(el("b", l.s)); td.appendChild(el("small", kind === "c" ? l.t : kind === "t" ? l.c : l.c + " " + l.t));
+        if (l.fixed !== undefined) td.className = "lock";
+      } else if (o && o.has(s)) td.className = "off";
+      if (picked !== null && i === picked) td.classList.add("sel");
+      tr.appendChild(td);
+    }
+    table.appendChild(tr);
+  }
+  box.appendChild(table);
+  return box;
+}
+function show() { $("view").replaceChildren(sheet($("kind").value, $("who").value)); }
+
+function move(i, s) {   // 搬到 s；原位置有課就對調
+  const from = pos[i], others = [...conflicts(i, s)], l = lessons[i];
+  const mine = others.filter(j => lessons[j].c === l.c);
+  if (others.length !== mine.length) { const j = others.find(j => lessons[j].c !== l.c); return "衝堂：" + lessons[j].c + " " + lessons[j].s + "（" + lessons[j].t + "）"; }
+  if (!allowed(l, s)) return "這個時段不能排（不排課或跨午休）。";
+  if (mine.length > 1) return "一次只能和一節課對調。";
+  const j = mine[0];
+  if (j !== undefined && (lessons[j].fixed !== undefined || lessons[j].len !== l.len)) return "固定時段或節數不同的課不能對調。";
+  take(i); if (j !== undefined) take(j);
+  if (conflicts(i, s).size) { put(i, from); if (j !== undefined) put(j, s); return "衝堂，無法移動。"; }
+  put(i, s);
+  if (j !== undefined) {
+    if (!allowed(lessons[j], from) || conflicts(j, from).size) { take(i); put(i, from); put(j, s); return "對調後 " + lessons[j].t + " 老師會衝堂或遇到不排課時段。"; }
+    put(j, from);
+  }
+  // 提醒：同一天同一科是否超過平均節數
+  const heavy = [i, j].filter(x => x !== undefined).find(x => {
+    const n = lessons.filter(m => m.c === lessons[x].c && m.s === lessons[x].s).length;
+    return sameDay(x, pos[x]).length + 1 > Math.ceil(n / 5);
+  });
+  return heavy === undefined ? "已移動。" : "已移動。提醒：這一天的" + lessons[heavy].s + "節數偏多。";
+}
+$("view").addEventListener("click", e => {
+  const td = e.target.closest("td");
+  if (!td || $("kind").value !== "c" || running) return;
+  const s = +td.dataset.s, i = cells("c:" + $("who").value)[s];
+  if (picked === null) {
+    if (i < 0) return;
+    if (lessons[i].fixed !== undefined) { $("tip").textContent = "固定時段的課不能移動。"; return; }
+    picked = i; $("tip").textContent = "已選 " + lessons[i].s + "，請點目標時段。";
+  } else {
+    $("tip").textContent = i === picked ? "已取消選取。" : move(picked, s);
+    picked = null;
+  }
+  show();
+});
+
+function sample() {
+  const counts = [7, 7, 7, 7, 6, 6], lines = [], rules = [];
+  const plan = {
+    low: [["國語", 6], ["數學", 4], ["生活", 6], ["健體", 3], ["本土語", 1], ["英語", 1], ["彈性", 2]],
+    mid: [["國語", 5], ["數學", 4], ["社會", 3], ["自然", 3], ["藝術", 3], ["綜合", 2], ["英語", 2], ["健體", 3], ["本土語", 1], ["彈性", 3]],
+    high: [["國語", 5], ["數學", 4], ["社會", 3], ["自然", 3], ["藝術", 3], ["綜合", 2], ["英語", 3], ["健體", 3], ["本土語", 1], ["彈性", 5]]
+  };
+  const specialists = {"英語": 8, "自然": 8, "藝術": 8, "健體": 10, "本土語": 4, "社會": 7};
+  const used = {}, pool = (s, n) => { used[s] = (used[s] || 0) + 1; return s + "老師" + ((used[s] - 1) % n + 1); };
+  counts.forEach((num, g) => {
+    for (let k = 1; k <= num; k++) {
+      const c = (g + 1) + "年" + k + "班", home = "導師" + (g + 1) + String(k).padStart(2, "0");
+      plan[g < 2 ? "low" : g < 4 ? "mid" : "high"].forEach(([s, n]) => {
+        const t = specialists[s] && !(g < 2 && s === "健體") ? pool(s, specialists[s]) : home;
+        lines.push([c, s, t, n, s === "藝術" ? 1 : 0].join(","));
+      });
+    }
+  });
+  rules.push("1*,一下午 三下午 四下午 五下午", "2*,一下午 三下午 四下午 五下午", "3*,三下午 五下午", "4*,三下午 五下午", "5*,三下午", "6*,三下午", "英語老師1,一上午");
+  $("lessons").value = lines.join("\n"); $("rules").value = rules.join("\n"); $("per").value = 7; $("am").value = 4;
+  $("report").textContent = "已載入範例，按「開始排課」試試看。";
+}
+
+function save() { try { localStorage.setItem("timetable", JSON.stringify([$("lessons").value, $("rules").value, $("per").value, $("am").value])); } catch (e) {} }
+try { const v = JSON.parse(localStorage.getItem("timetable")); if (v) [$("lessons").value, $("rules").value, $("per").value, $("am").value] = v; } catch (e) {}
+["lessons", "rules", "per", "am"].forEach(id => $(id).addEventListener("input", save));
+$("sample").addEventListener("click", () => { if (!$("lessons").value.trim() || confirm("會覆蓋目前輸入的資料，確定嗎？")) { sample(); save(); } });
+$("f1").addEventListener("change", async e => {
+  const file = e.target.files[0]; if (!file) return;
+  const buf = await file.arrayBuffer();
+  let text;
+  try { text = new TextDecoder("utf-8", {fatal: true}).decode(buf); } catch (x) { text = new TextDecoder("big5").decode(buf); }
+  $("lessons").value = text.replace(/\r/g, ""); e.target.value = ""; save();
+});
+$("run").addEventListener("click", solve);
+$("stop").addEventListener("click", () => running = false);
+$("kind").addEventListener("change", fillWho);
+$("who").addEventListener("change", () => { picked = null; show(); });
+$("print").addEventListener("click", () => { picked = null; show(); window.print(); });
+$("printAll").addEventListener("click", () => { picked = null; $("view").replaceChildren(...names($("kind").value).map(n => sheet($("kind").value, n))); window.print(); });
+window.addEventListener("afterprint", show);
+$("csv").addEventListener("click", () => {
+  const safe = v => { let t = String(v); if (/^[=+\-@]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
+  const rows = [["班級", "星期", "節次", "科目", "老師", "專科教室"]];
+  lessons.map((l, i) => ({l, s: pos[i]})).filter(x => x.s >= 0).sort((a, b) => a.l.c.localeCompare(b.l.c, "zh-Hant", {numeric: true}) || a.s - b.s)
+    .forEach(({l, s}) => { for (let d = 0; d < l.len; d++) rows.push([l.c, "週" + DAYS[Math.floor(s / P)], s % P + 1 + d, l.s, l.t, l.room]); });
+  const a = el("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map(r => r.map(safe).join(",")).join("\n")], {type: "text/csv"})); a.download = "課表.csv"; a.click();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>英文單字拼字</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;background:#f3f7fc;color:#25364a;line-height:1.6;text-align:center}
+main{max-width:520px;margin:auto;padding:16px 12px 40px}
+a{color:#3978bd}
+h1{color:#244b76;margin:6px 0}
+.card{background:#fff;border:1px solid #e2eaf4;border-radius:16px;padding:16px;margin-top:12px}
+select,input,textarea,button{font:inherit}
+select,textarea{padding:8px;border:1px solid #d6e1ef;border-radius:10px}
+textarea{width:100%}
+#zh{font-size:34px;font-weight:bold;min-height:56px}
+#slots{font:bold 28px monospace;letter-spacing:6px;overflow-wrap:anywhere}
+#ans{width:100%;font-size:26px;text-align:center;padding:10px;border:2px solid #c5d3e3;border-radius:12px;margin-top:8px}
+button{font-weight:bold;background:#3978bd;color:#fff;border:0;border-radius:10px;padding:9px 16px;margin:8px 3px 0;cursor:pointer}
+#msg{min-height:32px;font-weight:bold}
+details{margin-top:14px;text-align:left}
+</style>
+</head>
+<body>
+<main>
+<div style="text-align:left"><a href="index.html">← 回教師 AI 工具箱</a></div>
+<h1>🔤 英文單字拼字</h1>
+<p>看中文、聽發音，拼出英文單字！</p>
+<label>主題 <select id="topic"></select></label>
+<div class="card">
+<div><span id="num"></span>　得分 <b id="score">0</b></div>
+<div id="zh"></div>
+<div id="slots" aria-label="字母提示"></div>
+<form id="f"><input id="ans" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="輸入英文單字">
+<button type="button" id="say">🔊 聽發音</button><button type="button" id="hint">提示</button><button type="submit" id="go">送出</button></form>
+<div id="msg" aria-live="polite"></div>
+</div>
+<details class="card">
+<summary>老師自訂單字表</summary>
+<p>每行一個：<code>英文,中文</code></p>
+<textarea id="custom" rows="6" placeholder="library,圖書館&#10;museum,博物館"></textarea>
+<button type="button" id="use">使用這份單字表</button>
+</details>
+</main>
+<script>
+const banks = {
+ "動物": "cat,貓|dog,狗|bird,鳥|fish,魚|lion,獅子|tiger,老虎|monkey,猴子|rabbit,兔子|elephant,大象|panda,貓熊|horse,馬|sheep,綿羊",
+ "水果食物": "apple,蘋果|banana,香蕉|orange,柳橙|grape,葡萄|watermelon,西瓜|bread,麵包|milk,牛奶|egg,蛋|rice,米飯|noodles,麵條|juice,果汁|cake,蛋糕",
+ "學校": "school,學校|teacher,老師|student,學生|book,書|pencil,鉛筆|eraser,橡皮擦|ruler,尺|desk,書桌|chair,椅子|classroom,教室|library,圖書館|playground,操場",
+ "家人": "father,爸爸|mother,媽媽|brother,兄弟|sister,姊妹|grandfather,爺爺／外公|grandmother,奶奶／外婆|uncle,叔叔／舅舅|aunt,阿姨／姑姑|cousin,堂表兄弟姊妹|family,家庭",
+ "顏色與星期": "red,紅色|blue,藍色|green,綠色|yellow,黃色|purple,紫色|Monday,星期一|Tuesday,星期二|Wednesday,星期三|Thursday,星期四|Friday,星期五|Saturday,星期六|Sunday,星期日"
+};
+const $ = id => document.getElementById(id);
+const data = Object.fromEntries(Object.entries(banks).map(([k, v]) => [k, v.split("|").map(x => x.split(","))]));
+function addTopic(name) { if (![...$("topic").options].some(o => o.value === name)) $("topic").add(new Option(name, name)); }
+Object.keys(data).forEach(addTopic);
+let queue = [], n = 0, score = 0, cur, hints = 0, state = "answer";
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const norm = s => s.trim().toLowerCase().replace(/\s+/g, " ");
+const slots = k => [...cur[0]].map((c, i) => c === " " ? "\u00a0" : i < k ? c : "_").join("");
+function say() {
+  if (!window.speechSynthesis) { $("msg").textContent = "這個瀏覽器無法發音"; return; }
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(cur[0]); u.lang = "en-US"; u.rate = .8; speechSynthesis.speak(u);
+}
+function start() { queue = shuffle([...data[$("topic").value]]).slice(0, 10); n = 0; score = 0; $("score").textContent = 0; show(); }
+function show() {
+  cur = queue[n]; hints = 0; state = "answer";
+  $("num").textContent = "第 " + (n + 1) + " / " + queue.length + " 題";
+  $("zh").textContent = cur[1]; $("slots").textContent = slots(0);
+  $("ans").value = ""; $("ans").readOnly = false; $("msg").textContent = ""; $("go").textContent = "送出";
+}
+$("f").addEventListener("submit", e => {
+  e.preventDefault();
+  if (state === "done") return start();
+  if (state === "next") {
+    if (++n < queue.length) { show(); $("ans").focus(); say(); return; }
+    state = "done"; $("num").textContent = "完成！"; $("zh").textContent = "🏆"; $("slots").textContent = "";
+    $("msg").textContent = "你拼對了 " + score + " / " + queue.length + " 個單字"; $("go").textContent = "再玩一次"; return;
+  }
+  if (!norm($("ans").value)) return;
+  if (norm($("ans").value) === norm(cur[0])) { score++; $("msg").textContent = "答對了！🎉"; }
+  else $("msg").textContent = "正確拼法是 " + cur[0];
+  $("score").textContent = score; $("slots").textContent = cur[0]; $("ans").readOnly = true; state = "next"; $("go").textContent = "下一題"; say();
+});
+$("say").addEventListener("click", () => { if (state !== "done") say(); });
+$("hint").addEventListener("click", () => { if (state === "answer") $("slots").textContent = slots(hints = Math.min(hints + 1, cur[0].length - 1)); });
+$("topic").addEventListener("change", start);
+function loadCustom(run) {
+  const list = $("custom").value.split("\n").map(l => l.split(/[,，\t]/).map(s => s.trim())).filter(x => x[0] && x[1] && /^[A-Za-z][A-Za-z '\-.]*$/.test(x[0]));
+  if (!list.length) { if (run) $("msg").textContent = "單字表格式不正確，請用「英文,中文」"; return; }
+  data["自訂單字表"] = list; addTopic("自訂單字表");
+  try { localStorage.setItem("spelling", $("custom").value); } catch (e) {}
+  if (run) { $("topic").value = "自訂單字表"; start(); }
+}
+$("use").addEventListener("click", () => loadCustom(true));
+try { $("custom").value = localStorage.getItem("spelling") || ""; } catch (e) {}
+loadCustom(false); start();
+</script>
+</body>
+</html>

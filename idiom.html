@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>成語看圖猜猜看</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;background:#fff8ec;color:#25364a;line-height:1.7;text-align:center}
+main{max-width:640px;margin:auto;padding:16px 12px 36px}
+a{color:#3978bd}
+h1{color:#9a5b12;margin:6px 0}
+button{font:inherit;cursor:pointer;touch-action:manipulation}
+.card{background:#fff;border:1px solid #f0dfc0;border-radius:16px;padding:18px 10px;margin-top:12px}
+#pic{font-size:52px;min-height:100px;line-height:1.5}
+#options{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+#options button{border:2px solid #e8d2a8;border-radius:12px;background:#fff;padding:14px 4px;font-size:20px;font-weight:bold;color:#25364a}
+#options button:disabled{cursor:default}
+#options .ok{background:#bfe8c9;border-color:#2e8b57}
+#options .no{background:#f8c9c9;border-color:#c94a4a}
+#msg{min-height:62px;margin:10px 0;font-weight:bold}
+.btn{background:#b86e1a;color:#fff;border:0;border-radius:10px;padding:10px 20px;font-weight:bold;margin:4px}
+.btn:disabled{opacity:.5;cursor:default}
+</style>
+</head>
+<body>
+<main>
+<div style="text-align:left"><a href="index.html">← 回教師 AI 工具箱</a></div>
+<h1>🀄 成語看圖猜猜看</h1>
+<div>看圖案，猜猜是哪一個成語！</div>
+<p><label for="level">難度 </label><select id="level" style="font:inherit;padding:8px 12px;border-radius:10px"><option value="easy">簡單</option><option value="hard">進階</option></select></p>
+<div class="card">
+<div><b id="num"></b>　得分 <b id="score">0</b></div>
+<div id="pic" role="img" aria-label="題目圖案"></div>
+<div id="options"></div>
+<div id="msg" aria-live="polite"></div>
+<button class="btn" id="hint" type="button">提示</button>
+<button class="btn" id="next" type="button">下一題</button>
+</div>
+</main>
+<script>
+// [圖案, 成語, 意思]
+const bank = [
+["🎨🐍➕🦶🦶", "畫蛇添足", "做了多餘的事，反而壞了事。"],
+["🧍🌳⏳🐇", "守株待兔", "死守舊經驗，想不勞而獲。"],
+["🎻🎶➡️🐂❓", "對牛彈琴", "向聽不懂的人講道理，白費力氣。"],
+["🕳️🐸👀☁️", "井底之蛙", "見識很少，眼界狹小。"],
+["🐑💨➡️🔨🚧", "亡羊補牢", "出錯後趕快補救，還不算晚。"],
+["🐯👤➡️🐍〰️", "虎頭蛇尾", "開始很認真，後來草草結束。"],
+["🐔🪶⬆️🐕⬆️", "雞飛狗跳", "形容場面非常混亂。"],
+["🐟➡️💧😄", "如魚得水", "遇到很適合自己的環境或夥伴。"],
+["🙉🤏🔔", "掩耳盜鈴", "自己騙自己。"],
+["🤲🌱⬆️🥀", "拔苗助長", "急著求成，反而把事情弄壞。"],
+["🦊🚶🐯😨", "狐假虎威", "借別人的勢力嚇唬人。"],
+["🌳🧗🔎🐟", "緣木求魚", "方法錯了，一定達不到目的。"],
+["🏹➡️🦅🦅", "一箭雙鵰", "做一件事，同時得到兩種好處。"],
+["7️⃣⬆️8️⃣⬇️💓", "七上八下", "心裡慌亂不安。"],
+["🖌️🐉➕👁️", "畫龍點睛", "在關鍵處加上一筆，使整體更生動。"],
+["🚶✋🐑", "順手牽羊", "趁機拿走別人的東西。"],
+["🐎➡️🏁🏆", "馬到成功", "事情一開始就順利成功。"],
+["🍷🏹➡️🐍😱", "杯弓蛇影", "疑神疑鬼，自己嚇自己。"],
+["1️⃣❤️2️⃣🧠", "一心二用", "做事不專心，同時想著別的事。"],
+["3️⃣❤️2️⃣💭", "三心二意", "拿不定主意，不專一。"],
+["5️⃣🎨🔟🌈", "五顏六色", "色彩繁多。"],
+["4️⃣➕➖8️⃣🧭", "四面八方", "各個方向。"],
+["👄7️⃣👅8️⃣", "七嘴八舌", "大家搶著說話，意見很多。"],
+["9️⃣🐂1️⃣🧶", "九牛一毛", "非常多當中的極小部分。"],
+["🔟👌🔟💯", "十全十美", "完美，沒有缺點。"],
+["💯⚔️💯🏆", "百戰百勝", "每次打仗或比賽都獲勝。"],
+["💯🏹💯🎯", "百發百中", "射擊很準，或料事很準。"],
+["1️⃣👁️🔟📏", "一目十行", "看書速度很快。"],
+["1️⃣🗣️9️⃣⚖️", "一言九鼎", "說話很有份量。"],
+["1️⃣✂️2️⃣〰️", "一刀兩斷", "堅決斷絕關係。"],
+["1️⃣📅3️⃣🍂🍂🍂", "一日三秋", "非常想念對方。"],
+["3️⃣🧍🧍🧍➡️🐯❗", "三人成虎", "謠言說的人多了，就容易讓人相信。"],
+["4️⃣🎵🚩😰", "四面楚歌", "四處受敵，孤立無援。"],
+["🐴🐴🐅🐅", "馬馬虎虎", "做事草率，或表現普通。"],
+["🐲🐯💪✨", "生龍活虎", "很有活力。"],
+["🐲🛫🐦‍🔥💃", "龍飛鳳舞", "書法筆勢活潑流暢。"],
+["🐭👀📏🔦", "鼠目寸光", "眼光短淺。"],
+["🐺❤️🐶🫁", "狼心狗肺", "心腸狠毒，忘恩負義。"],
+["🐺🍚🐯👄", "狼吞虎嚥", "吃東西又快又急。"],
+["🐘🙈✋👨‍🦯", "瞎子摸象", "只了解部分，就以為知道全部。"],
+["🐦😱🏹", "驚弓之鳥", "受過驚嚇，遇到一點動靜就害怕。"],
+["🐔🐶🚫😴", "雞犬不寧", "騷擾得很厲害，不得安寧。"],
+["🦢🧍🐔🐔🐔", "鶴立雞群", "才能或外表特別突出。"],
+["🐟👁️🦪⚪", "魚目混珠", "用假的冒充真的。"],
+["🐑🐑➡️🐯👄", "羊入虎口", "落入危險的境地。"],
+["🐱😢🐭🎭", "貓哭耗子", "假慈悲。"],
+["🦗✋🛞🚜", "螳臂擋車", "自不量力。"],
+["🐸🌊🦆👂⚡", "鴨子聽雷", "完全聽不懂。"],
+["🐍🌿💥😨", "打草驚蛇", "做事不周密，使對方有了防備。"],
+["🐄🐎🚫🤝", "風馬牛不相及", "兩件事毫無關係。"],
+["🐉🐟🌊🌀", "魚龍混雜", "好人壞人混在一起。"],
+["🐝🐝🏃‍♂️🏃‍♀️", "蜂擁而至", "很多人一下子湧過來。"],
+["🦅👀🐅🚶", "虎視眈眈", "心懷不軌地盯著。"],
+["🌧️➡️🎋🎋🌱", "雨後春筍", "新事物大量出現。"],
+["💧💧🪨🕳️", "滴水穿石", "有恆心就能成功。"],
+["🪨⚙️🪡✨", "鐵杵磨針", "只要努力，再難的事也能完成。"],
+["⛰️🚚⛰️👴", "愚公移山", "有毅力，不怕困難。"],
+["🐦🪨🌊⏳", "精衛填海", "意志堅定，不畏艱難。"],
+["🔥🧊🚫🤝", "水火不容", "彼此對立，無法相處。"],
+["🌊💧🔥🔥", "水深火熱", "生活非常痛苦。"],
+["🌬️🌊😌🤫", "風平浪靜", "平靜無事。"],
+["☀️🌧️➡️🌈😊", "雨過天晴", "困境過去，情況好轉。"],
+["❄️➕🔥🪵🎁", "雪中送炭", "在別人急需時給予幫助。"],
+["🧵➕🌸✨", "錦上添花", "好上加好。"],
+["🔥➕🛢️😤", "火上加油", "使情況更嚴重。"],
+["🏠🔥🔪💰", "趁火打劫", "趁別人危難時撈取好處。"],
+["🌳👤🌬️👂", "樹大招風", "名聲大了容易招來批評。"],
+["🍃🍂➡️🌳🌱", "落葉歸根", "長年在外的人終究回到故鄉。"],
+["🌸👀🐎💨", "走馬看花", "粗略地觀看。"],
+["🪞🌸💧🌕", "鏡花水月", "虛幻不實。"],
+["🫖🍵🐘🦵", "杯水車薪", "力量太小，解決不了問題。"],
+["🎨🥞🍽️😋", "畫餅充飢", "用空想安慰自己。"],
+["👀🍑🍑💧", "望梅止渴", "用想像滿足願望。"],
+["🚪🏪🐦🕸️", "門可羅雀", "非常冷清，少有人來。"],
+["🚗🚗🐎🐉", "車水馬龍", "車輛很多，熱鬧繁華。"],
+["👥🏔️👥🌊", "人山人海", "人非常多。"],
+["👄🍯🗡️❤️", "口蜜腹劍", "嘴上說得好聽，心裡想害人。"],
+["👄✅❤️❌", "口是心非", "嘴上說的和心裡想的不一樣。"],
+["✋🦶💃😆", "手舞足蹈", "高興得不得了。"],
+["👀✋⬇️😓", "眼高手低", "要求高但實際能力不足。"],
+["🦶🦶🌍✅", "腳踏實地", "做事穩健實在。"],
+["👂👂👁️👁️📖", "耳濡目染", "常聽常看，不知不覺受影響。"],
+["😊🔪🗡️", "笑裡藏刀", "外表和善，內心陰險。"],
+["👨‍🏫🚪🍑🍐", "桃李滿門", "教出的學生很多。"],
+["📖🔩🧵📿", "手不釋卷", "非常用功，書不離手。"],
+["🕯️🧱💡📖", "鑿壁偷光", "刻苦讀書。"],
+["🪢🏠🔝📚", "懸梁刺股", "發憤苦讀。"],
+["✨🐛📦❄️📖", "囊螢映雪", "家境清苦仍勤奮讀書。"],
+["🚤✍️🗡️🌊", "刻舟求劍", "不知變通。"],
+["🛡️🗡️❓🤷", "自相矛盾", "言行前後不一致。"],
+["🎭👣🚶‍♂️🤸", "邯鄲學步", "模仿別人不成，反而忘了原本的本領。"],
+["⛵🍲💥🚫🔙", "破釜沉舟", "下定決心，不留退路。"],
+["🛏️🌿🐻🫀", "臥薪嘗膽", "忍辱負重，發憤圖強。"],
+["🐓🌅🗡️💪", "聞雞起舞", "有志向的人及時努力。"],
+["🌱👀📏⏳", "一朝一夕", "很短的時間。"],
+["🧊❄️3️⃣📏", "冰凍三尺", "事情的形成是長期累積的。"],
+["🐴🦌👉❓", "指鹿為馬", "故意顛倒是非。"],
+["🌳🌳👤🚫👀🌲", "一葉障目", "被眼前小事蒙蔽，看不到大局。"],
+["🧓🐎💨❓🍀", "塞翁失馬", "暫時的損失，也可能帶來好事。"],
+["📄🗣️⚔️", "紙上談兵", "只會空談，不切實際。"]
+];
+const ROUND = 10;
+const EASY = new Set("畫蛇添足 守株待兔 對牛彈琴 井底之蛙 亡羊補牢 虎頭蛇尾 雞飛狗跳 如魚得水 掩耳盜鈴 拔苗助長 狐假虎威 一箭雙鵰 七上八下 畫龍點睛 順手牽羊 馬到成功 一心二用 三心二意 五顏六色 四面八方 七嘴八舌 九牛一毛 十全十美 百戰百勝 百發百中 馬馬虎虎 生龍活虎 龍飛鳳舞 狼吞虎嚥 瞎子摸象 鶴立雞群 打草驚蛇 雨後春筍 愚公移山 風平浪靜 雨過天晴 雪中送炭 火上加油 走馬看花 車水馬龍 人山人海 手舞足蹈 腳踏實地 自相矛盾 滴水穿石 鐵杵磨針 驚弓之鳥 一目十行 落葉歸根 畫餅充飢".split(" "));
+let pool = [];
+const $ = id => document.getElementById(id);
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+let queue, n, score, cur, done;
+function start() { pool = bank.filter(x => EASY.has(x[1]) === ($("level").value === "easy")); queue = shuffle([...pool]).slice(0, ROUND); n = 0; score = 0; $("score").textContent = 0; show(); }
+function show() {
+  cur = queue[n]; done = false;
+  $("num").textContent = "第 " + (n + 1) + " / " + ROUND + " 題";
+  $("pic").textContent = cur[0]; $("msg").textContent = "";
+  $("next").disabled = true; $("next").textContent = "下一題"; $("hint").disabled = false;
+  const others = shuffle(pool.filter(x => x !== cur)).slice(0, 3);
+  $("options").replaceChildren(...shuffle([cur, ...others]).map(x => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = x[1];
+    b.addEventListener("click", () => answer(b, x === cur));
+    return b;
+  }));
+}
+function answer(btn, right) {
+  if (done) return;
+  done = true;
+  [...$("options").children].forEach(b => { b.disabled = true; if (b.textContent === cur[1]) b.classList.add("ok"); });
+  if (right) { $("score").textContent = ++score; } else btn.classList.add("no");
+  $("msg").textContent = (right ? "答對了！" : "答案是「" + cur[1] + "」。") + cur[2];
+  $("hint").disabled = true; $("next").disabled = false;
+  if (n === ROUND - 1) $("next").textContent = "看結果";
+}
+$("hint").addEventListener("click", () => { $("msg").textContent = "提示：" + cur[2]; });
+$("next").addEventListener("click", () => {
+  if (n >= ROUND) return start();
+  if (++n < ROUND) return show();
+  $("num").textContent = "完成！"; $("pic").textContent = score >= 8 ? "🏆" : "👏";
+  $("options").replaceChildren();
+  $("msg").textContent = "你答對了 " + score + " / " + ROUND + " 題";
+  $("next").textContent = "再玩一次"; $("hint").disabled = true;
+});
+$("level").addEventListener("change", start);
+start();
+</script>
+</body>
+</html>

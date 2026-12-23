@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>環保分類小達人</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;background:#f3f7fc;color:#25364a;line-height:1.6;text-align:center}
+main{max-width:640px;margin:auto;padding:14px 10px 30px}
+a{color:#3978bd}
+h1{color:#2e6b45;margin:4px 0}
+button{font:inherit;cursor:pointer;touch-action:manipulation}
+.stats{display:flex;justify-content:space-around;font-weight:bold;margin:6px 0}
+#sky{position:relative;height:320px;background:linear-gradient(#cfe8ff,#eef7ee);border-radius:16px;overflow:hidden}
+#item{position:absolute;left:50%;top:0;transform:translateX(-50%);font-size:52px;line-height:1.2;white-space:nowrap}
+#item small{display:block;font-size:17px;font-weight:bold}
+#start{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);background:#2e8b57;color:#fff;border:0;border-radius:12px;padding:12px 28px;font-weight:bold}
+#msg{min-height:54px;font-weight:bold;margin:8px 0}
+#bins{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#bins button{border:3px solid #c5d3e3;border-radius:14px;background:#fff;padding:10px 4px;font-size:16px;font-weight:bold}
+#bins span{display:block;font-size:30px}
+#bins .ok{background:#bfe8c9;border-color:#2e8b57}
+#bins .no{background:#f8c9c9;border-color:#c94a4a}
+</style>
+</head>
+<body>
+<main>
+<div style="text-align:left"><a href="index.html">← 回教師 AI 工具箱</a></div>
+<h1>♻️ 環保分類小達人</h1>
+<div>東西掉下來了！快點選正確的回收桶</div>
+<div class="stats"><span>得分 <span id="score">0</span></span><span>生命 <span id="life">❤️❤️❤️</span></span></div>
+<div id="sky"><div id="item" hidden></div><button id="start" type="button">開始遊戲</button></div>
+<div id="msg" aria-live="polite">也可以用鍵盤數字 1～6 選桶子</div>
+<div id="bins"></div>
+<p style="color:#64748b;font-size:14px">各縣市與學校的分類規定可能不同，請以當地規定為準。</p>
+</main>
+<script>
+const bins = [["廚餘","🍲"],["紙類","📦"],["塑膠類","🧴"],["鐵鋁罐","🥫"],["玻璃類","🫙"],["一般垃圾","🗑️"]];
+// [圖示, 名稱, 桶子編號]
+const things = [
+ ["🍌","香蕉皮",0],["🍎","蘋果核",0],["🍉","西瓜皮",0],["🍚","剩飯",0],["🥬","菜葉",0],
+ ["📰","舊報紙",1],["📦","紙箱",1],["📓","用完的筆記本",1],["✉️","信封",1],
+ ["🧴","洗髮精空瓶",2],["🥤","寶特瓶",2],["🪣","塑膠水桶",2],
+ ["🥫","空鐵罐",3],["🥤","鋁罐",3],
+ ["🍾","玻璃瓶",4],["🫙","玻璃果醬罐",4],
+ ["🧻","用過的衛生紙",5],["😷","用過的口罩",5],["🖊️","寫不出來的原子筆",5],["🪥","舊牙刷",5]
+];
+const $ = id => document.getElementById(id);
+let cur = null, score = 0, life = 3, y = 0, last = 0, raf = 0, playing = false;
+const btns = bins.map(([n, icon], i) => {
+  const b = document.createElement("button");
+  b.type = "button"; b.innerHTML = "<span>" + icon + "</span>" + (i + 1) + ". " + n;
+  b.addEventListener("click", () => choose(i));
+  $("bins").appendChild(b); return b;
+});
+function drop() {
+  let t; do { t = things[Math.floor(Math.random() * things.length)]; } while (t === cur);
+  cur = t; y = 0;
+  const el = $("item"); el.textContent = t[0];
+  const s = document.createElement("small"); s.textContent = t[1]; el.appendChild(s);
+  el.style.top = "0px"; el.hidden = false;
+}
+function frame(now) {
+  if (!playing) return;
+  const dt = Math.min((now - last) / 1000, .05); last = now;
+  y += dt * Math.min(35 + score * 3, 110);
+  $("item").style.top = y + "px";
+  if (y >= $("sky").clientHeight - $("item").offsetHeight) miss("掉到地上了！");
+  if (playing) raf = requestAnimationFrame(frame);
+}
+function flash(i, c) { btns[i].classList.add(c); setTimeout(() => btns[i].classList.remove(c), 600); }
+function miss(why) {
+  const [, name, right] = cur;
+  life--; $("life").textContent = "❤️".repeat(life) || "0";
+  flash(right, "ok");
+  $("msg").textContent = why + name + "應該丟「" + bins[right][0] + "」";
+  if (life > 0) { drop(); return; }
+  playing = false; cancelAnimationFrame(raf);
+  $("item").hidden = true;
+  $("start").textContent = "再玩一次（得分 " + score + "）"; $("start").hidden = false;
+}
+function choose(i) {
+  if (!playing) return;
+  if (i !== cur[2]) { flash(i, "no"); miss("不對喔，"); return; }
+  flash(i, "ok"); $("score").textContent = ++score;
+  $("msg").textContent = "答對了！" + cur[1] + "是" + bins[i][0];
+  drop();
+}
+$("start").addEventListener("click", () => {
+  score = 0; life = 3; playing = true; cur = null;
+  $("score").textContent = 0; $("life").textContent = "❤️❤️❤️"; $("msg").textContent = "開始！";
+  $("start").hidden = true; drop();
+  last = performance.now(); raf = requestAnimationFrame(frame);
+});
+document.addEventListener("keydown", e => {
+  const n = Number(e.key);
+  if (!e.repeat && n >= 1 && n <= bins.length) choose(n - 1);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>場地器材借用登記</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;background:#f3f7fc;color:#25364a;line-height:1.8}
+main{max-width:720px;margin:auto;padding:20px 16px 48px}
+a{color:#3978bd}
+h1{color:#244b76;margin:8px 0}
+.card{background:#fff;border:1px solid #e2eaf4;border-radius:16px;padding:18px;margin-top:14px}
+textarea{width:100%;font:13px/1.5 monospace;padding:10px;border:1px solid #d6e1ef;border-radius:10px}
+button{font:inherit;font-weight:bold;background:#3978bd;color:#fff;border:0;border-radius:10px;padding:10px 18px;cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<a href="index.html">← 回教師 AI 工具箱</a>
+<h1>🏫 場地器材借用登記</h1>
+<p>老師用手機或電腦查詢、借用場地與器材，紀錄存進<b>您自己的</b> Google 試算表，同一時段不會重複借出。</p>
+<div class="card">
+<h2>步驟一：複製程式</h2>
+<textarea id="code" rows="10" readonly aria-label="借用系統程式">// 場地器材借用登記（貼到 Google 試算表的 Apps Script）
+// 1. 在試算表選「擴充功能 → Apps Script」，貼上全部內容並儲存
+// 2. 上方函式選單選 setup，按「執行」並授權
+// 3. 「部署 → 新增部署作業 → 網頁應用程式」
+//    執行身分：我；誰可以存取：任何人
+const PERIODS = ['第1節', '第2節', '第3節', '第4節', '午休', '第5節', '第6節', '第7節'];
+
+function setup() {
+  const ss = SpreadsheetApp.getActive();
+  const make = (name, rows) =&gt; {
+    if (ss.getSheetByName(name)) return;
+    const sh = ss.insertSheet(name);
+    sh.getRange(1, 1, sh.getMaxRows(), rows[0].length).setNumberFormat('@');
+    sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows);
+    sh.setFrozenRows(1);
+  };
+  make('設定', [['項目', '內容'], ['使用代碼', '1234']]);
+  make('場地器材', [['名稱'], ['電腦教室'], ['自然教室'], ['視聽教室'], ['平板車A'], ['投影機']]);
+  make('借用紀錄', [['日期', '節次', '名稱', '借用人', '用途']]);
+}
+
+const rows_ = name =&gt; SpreadsheetApp.getActive().getSheetByName(name).getDataRange().getDisplayValues().slice(1);
+const codeOk_ = code =&gt; String(code || '').trim() === rows_('設定')[0][1].trim();
+const items_ = () =&gt; rows_('場地器材').map(r =&gt; r[0].trim()).filter(String);
+const clean_ = (s, n) =&gt; {
+  s = String(s || '').trim().slice(0, n);
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
+};
+
+function getDay(code, date) {
+  if (!codeOk_(code)) return { ok: false, message: '使用代碼不正確' };
+  return { ok: true, items: items_(), periods: PERIODS, list: rows_('借用紀錄').filter(r =&gt; r[0] === date) };
+}
+
+function book(code, date, period, item, name, purpose) {
+  if (!codeOk_(code)) return { ok: false, message: '使用代碼不正確' };
+  name = clean_(name, 30);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || PERIODS.indexOf(period) &lt; 0 || items_().indexOf(item) &lt; 0 || !name)
+    return { ok: false, message: '資料不完整' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (rows_('借用紀錄').some(r =&gt; r[0] === date &amp;&amp; r[1] === period &amp;&amp; r[2] === item))
+      return { ok: false, message: '這個時段剛剛被借走了' };
+    const sh = SpreadsheetApp.getActive().getSheetByName('借用紀錄');
+    sh.getRange(sh.getLastRow() + 1, 1, 1, 5).setNumberFormat('@').setValues([[date, period, item, name, clean_(purpose, 50)]]);
+    SpreadsheetApp.flush();
+    return { ok: true, message: '借用成功' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function cancel(code, date, period, item, name) {
+  if (!codeOk_(code)) return { ok: false, message: '使用代碼不正確' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const i = rows_('借用紀錄').findIndex(r =&gt; r[0] === date &amp;&amp; r[1] === period &amp;&amp; r[2] === item);
+    if (i &lt; 0) return { ok: false, message: '找不到這筆紀錄' };
+    if (rows_('借用紀錄')[i][3] !== clean_(name, 30)) return { ok: false, message: '姓名與借用人不符，無法取消' };
+    SpreadsheetApp.getActive().getSheetByName('借用紀錄').deleteRow(i + 2);
+    SpreadsheetApp.flush();
+    return { ok: true, message: '已取消' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function doGet() {
+  const html = `&lt;!DOCTYPE html&gt;&lt;html lang="zh-Hant"&gt;&lt;head&gt;&lt;meta charset="UTF-8"&gt;&lt;style&gt;
+body{font-family:sans-serif;background:#f3f7fc;margin:0;padding:14px;color:#25364a}
+h2{text-align:center;color:#244b76}
+input,button{font-size:16px;padding:9px;border-radius:8px;border:1px solid #c5d3e3;margin:3px}
+button{background:#3978bd;color:#fff;border:0;font-weight:bold}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;background:#fff;min-width:100%}
+th,td{border:1px solid #9fb3cb;padding:6px;text-align:center;min-width:76px;height:44px;font-size:14px}
+th{background:#e6f0fc}
+td button{width:100%;margin:0;background:#e8f6ec;color:#22603a}
+td.used button{background:#fdecd8;color:#8a4b08}
+#msg{font-weight:bold;text-align:center;min-height:26px}
+&lt;/style&gt;&lt;/head&gt;&lt;body&gt;
+&lt;h2&gt;場地器材借用登記&lt;/h2&gt;
+&lt;div style="text-align:center"&gt;
+&lt;input id="code" type="password" placeholder="使用代碼"&gt;
+&lt;input id="name" placeholder="您的姓名" maxlength="30"&gt;
+&lt;input id="date" type="date"&gt;
+&lt;button id="load"&gt;查詢&lt;/button&gt;
+&lt;/div&gt;
+&lt;div id="msg"&gt;&lt;/div&gt;
+&lt;div class="wrap" id="view"&gt;&lt;/div&gt;
+&lt;script&gt;
+const $ = id =&gt; document.getElementById(id);
+const now = new Date();
+$('date').value = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const say = t =&gt; $('msg').textContent = t;
+const call = (fn, args, done) =&gt; {
+  say('處理中…');
+  google.script.run.withSuccessHandler(done).withFailureHandler(() =&gt; say('連線失敗，請再試一次'))[fn](...args);
+};
+function load(after) {
+  const date = $('date').value;
+  call('getDay', [$('code').value, date], r =&gt; {
+    $('view').textContent = '';
+    if (!r.ok) return say(r.message);
+    say(typeof after === 'string' ? after : '綠色可借用；點橘色格子可取消自己的借用');
+    const table = document.createElement('table');
+    const head = table.insertRow();
+    ['節次'].concat(r.items).forEach(t =&gt; { const th = document.createElement('th'); th.textContent = t; head.appendChild(th); });
+    r.periods.forEach(p =&gt; {
+      const tr = table.insertRow();
+      tr.insertCell().textContent = p;
+      r.items.forEach(item =&gt; {
+        const td = tr.insertCell(), b = document.createElement('button');
+        const hit = r.list.find(x =&gt; x[1] === p &amp;&amp; x[2] === item);
+        b.textContent = hit ? hit[3] + (hit[4] ? '（' + hit[4] + '）' : '') : '借用';
+        if (hit) td.className = 'used';
+        b.onclick = () =&gt; {
+          const name = $('name').value.trim();
+          if (!name) { say('請先填寫姓名'); return; }
+          const done = x =&gt; x.ok ? load(x.message) : say(x.message);
+          if (hit) {
+            if (confirm('取消 ' + date + ' ' + p + ' ' + item + ' 的借用？')) call('cancel', [$('code').value, date, p, item, name], done);
+          } else {
+            const why = prompt(date + ' ' + p + ' 借用 ' + item + '\\n用途（可留空）', '');
+            if (why !== null) call('book', [$('code').value, date, p, item, name, why], done);
+          }
+        };
+        td.appendChild(b);
+      });
+    });
+    $('view').appendChild(table);
+  });
+}
+$('load').onclick = () =&gt; load();
+$('date').onchange = () =&gt; { if ($('code').value) load(); };
+&lt;/script&gt;&lt;/body&gt;&lt;/html&gt;`;
+  return HtmlService.createHtmlOutput(html).setTitle('場地器材借用').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+</textarea>
+<p><button type="button" id="copy">複製程式</button> <span id="msg" role="status"></span></p>
+</div>
+<div class="card">
+<h2>步驟二：設定（約 10 分鐘）</h2>
+<ol>
+<li>在 Google 雲端硬碟新增一份試算表。</li>
+<li>選「擴充功能」→「Apps Script」，刪掉原有內容，貼上程式後儲存。</li>
+<li>上方函式選 <b>setup</b>，按「執行」並授權。若出現「未經驗證」警告，請確認貼上的是本頁的程式再繼續。</li>
+<li>按「部署」→「新增部署作業」→「網頁應用程式」，執行身分選「我」，存取權選「任何人」。</li>
+<li>複製產生的網址，用 Chrome 開啟後，透過分享功能建立 QR code。</li>
+</ol>
+</div>
+<div class="card">
+<h2>步驟三：開始使用</h2>
+<ul>
+<li>在「場地器材」工作表改成學校的教室和器材。</li>
+<li>在「設定」工作表修改使用代碼，只告訴校內老師。</li>
+<li>把網址或 QR code 給老師，輸入代碼、姓名、日期即可借用。</li>
+</ul>
+<p>提醒：知道代碼的人都能看到借用紀錄，取消時只核對姓名。試算表請勿公開分享。部分學校帳號可能限制「任何人」存取。</p>
+</div>
+</main>
+<script>
+document.getElementById("copy").addEventListener("click", async () => {
+  const t = document.getElementById("code"), m = document.getElementById("msg");
+  try { await navigator.clipboard.writeText(t.value); m.textContent = "已複製"; }
+  catch (e) { t.select(); m.textContent = "請按 Ctrl+C 複製"; }
+});
+</script>
+</body>
+</html>

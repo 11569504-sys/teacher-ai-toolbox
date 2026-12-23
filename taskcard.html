@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>小一生活任務圖卡</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;background:#f3f7fc;color:#25364a;line-height:1.6}
+main{max-width:820px;margin:auto;padding:16px 12px 40px}
+a{color:#3978bd}
+h1{color:#244b76;text-align:center;margin:6px 0}
+h2{font-size:18px;color:#244b76;margin:16px 0 6px}
+button,input,select{font:inherit}
+.panel{background:#fff;border:1px solid #e2eaf4;border-radius:16px;padding:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips label{border:2px solid #d6e1ef;border-radius:20px;padding:4px 12px;cursor:pointer;background:#fff}
+.chips label:has(:checked){border-color:#3978bd;background:#e6f0fc}
+input[type=text],select{padding:8px 10px;border:1px solid #d6e1ef;border-radius:10px;background:#fff}
+.btn{background:#3978bd;color:#fff;border:0;border-radius:10px;padding:10px 18px;font-weight:bold;cursor:pointer;margin:4px 4px 0 0}
+#cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.task{background:#fff;border:3px dashed #7aa7d9;border-radius:18px;text-align:center;padding:10px;height:63mm;display:flex;flex-direction:column;justify-content:space-between;break-inside:avoid;overflow:hidden}
+.icon{font-size:64px;line-height:1.2}
+.name{font-size:30px;line-height:1.3;font-weight:bold}
+.done{font-size:18px}
+.u{display:inline-flex;align-items:center;margin:0 1px;vertical-align:middle}
+.z{display:flex;flex-direction:column;align-items:center;line-height:1;font-size:.43em;font-weight:normal;margin-left:1px}
+.t{font-size:.45em;width:.6em;line-height:1;font-weight:normal}
+.done .u .z{font-size:.5em}
+@media(max-width:480px){#cards{grid-template-columns:1fr}}
+@page{size:A4;margin:10mm}
+@media print{
+ body{background:#fff}
+ main{padding:0;max-width:none}
+ .noprint{display:none!important}
+ #cards{grid-template-columns:1fr 1fr;margin:0;gap:4mm}
+}
+</style>
+</head>
+<body>
+<main>
+<div class="noprint">
+<a href="index.html">← 回教師 AI 工具箱</a>
+<h1>🎒 小一生活任務圖卡生成器</h1>
+<div class="panel">
+<div>勾選任務，下方會產生圖卡，列印後沿虛線剪下使用。</div>
+<div id="groups"></div>
+<h2>➕ 自己新增任務</h2>
+<select id="icon" aria-label="圖案"></select>
+<input type="text" id="name" maxlength="10" placeholder="任務名稱（10 字內）" aria-label="任務名稱">
+<input type="text" id="zy" placeholder="注音（選填，每字空一格）" aria-label="注音">
+<button class="btn" id="add" type="button">新增</button>
+<p><button class="btn" id="print" type="button">🖨️ 列印圖卡</button>
+<button class="btn" id="clear" type="button">全部取消</button>
+<span id="count" role="status"></span></p>
+</div>
+</div>
+<div id="cards"></div>
+</main>
+<script>
+const groups = {
+ "🏠 在家裡": [["🪥","我會刷牙"],["🧼","我會洗手"],["👕","我會自己穿衣服"],["👟","我會穿鞋子"],["🛏️","我會摺棉被"],["🧸","我會收玩具"],["⏰","我會準時起床"],["🌙","我會早早睡覺"]],
+ "🏫 在學校": [["🎒","我會整理書包"],["✏️","我會削好鉛筆"],["🙋","我會舉手發言"],["👂","我會專心聽講"],["🚰","我會多喝水"],["🧹","我會打掃座位"],["🍱","我會收拾餐盒"],["📖","我會安靜閱讀"]],
+ "💛 生活禮貌": [["👋","我會打招呼"],["🙏","我會說謝謝"],["🤝","我會和同學分享"],["🚶","我會排隊"],["🙇","我會說對不起"],["🤫","我會輕聲說話"],["🚦","我會遵守交通號誌"],["♻️","我會做好分類"]]
+};
+const ZHUYIN = {"我會刷牙": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄕㄨㄚ", "ㄧㄚˊ"], "我會洗手": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄒㄧˇ", "ㄕㄡˇ"], "我會自己穿衣服": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄗˋ", "ㄐㄧˇ", "ㄔㄨㄢ", "ㄧ", "˙ㄈㄨ"], "我會穿鞋子": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄔㄨㄢ", "ㄒㄧㄝˊ", "˙ㄗ"], "我會摺棉被": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄓㄜˊ", "ㄇㄧㄢˊ", "ㄅㄟˋ"], "我會收玩具": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄕㄡ", "ㄨㄢˊ", "ㄐㄩˋ"], "我會準時起床": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄓㄨㄣˇ", "ㄕˊ", "ㄑㄧˇ", "ㄔㄨㄤˊ"], "我會早早睡覺": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄗㄠˇ", "ㄗㄠˇ", "ㄕㄨㄟˋ", "ㄐㄧㄠˋ"], "我會整理書包": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄓㄥˇ", "ㄌㄧˇ", "ㄕㄨ", "ㄅㄠ"], "我會削好鉛筆": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄒㄧㄠ", "ㄏㄠˇ", "ㄑㄧㄢ", "ㄅㄧˇ"], "我會舉手發言": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄐㄩˇ", "ㄕㄡˇ", "ㄈㄚ", "ㄧㄢˊ"], "我會專心聽講": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄓㄨㄢ", "ㄒㄧㄣ", "ㄊㄧㄥ", "ㄐㄧㄤˇ"], "我會多喝水": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄉㄨㄛ", "ㄏㄜ", "ㄕㄨㄟˇ"], "我會打掃座位": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄉㄚˇ", "ㄙㄠˇ", "ㄗㄨㄛˋ", "ㄨㄟˋ"], "我會收拾餐盒": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄕㄡ", "˙ㄕ", "ㄘㄢ", "ㄏㄜˊ"], "我會安靜閱讀": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄢ", "ㄐㄧㄥˋ", "ㄩㄝˋ", "ㄉㄨˊ"], "我會打招呼": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄉㄚˇ", "ㄓㄠ", "˙ㄏㄨ"], "我會說謝謝": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄕㄨㄛ", "ㄒㄧㄝˋ", "˙ㄒㄧㄝ"], "我會和同學分享": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄏㄢˋ", "ㄊㄨㄥˊ", "ㄒㄩㄝˊ", "ㄈㄣ", "ㄒㄧㄤˇ"], "我會排隊": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄆㄞˊ", "ㄉㄨㄟˋ"], "我會說對不起": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄕㄨㄛ", "ㄉㄨㄟˋ", "ㄅㄨˋ", "ㄑㄧˇ"], "我會輕聲說話": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄑㄧㄥ", "ㄕㄥ", "ㄕㄨㄛ", "ㄏㄨㄚˋ"], "我會遵守交通號誌": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄗㄨㄣ", "ㄕㄡˇ", "ㄐㄧㄠ", "ㄊㄨㄥ", "ㄏㄠˋ", "ㄓˋ"], "我會做好分類": ["ㄨㄛˇ", "ㄏㄨㄟˋ", "ㄗㄨㄛˋ", "ㄏㄠˇ", "ㄈㄣ", "ㄌㄟˋ"], "完成打勾": ["ㄨㄢˊ", "ㄔㄥˊ", "ㄉㄚˇ", "ㄍㄡ"]};
+// 直式注音：聲韻由上往下，二三四聲在右側，輕聲在上方
+function zhuyin(text, list) {
+  const line = el("span");
+  [...text].forEach((ch, i) => {
+    const unit = el("span", "u"), z = (list && list[i]) || "";
+    unit.append(el("span", "h", ch));
+    if (z) {
+      const col = el("span", "z");
+      if (z.startsWith("˙")) col.append(el("span", "", "˙"));
+      [...z.replace(/[˙ˊˇˋ]/g, "")].forEach(c => col.append(el("span", "", c)));
+      unit.append(col, el("span", "t", (z.match(/[ˊˇˋ]/) || [""])[0]));
+    }
+    line.appendChild(unit);
+  });
+  return line;
+}
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+function addChip(box, icon, name, checked) {
+  const label = el("label"), c = document.createElement("input");
+  c.type = "checkbox"; c.checked = checked; c.dataset.icon = icon; c.dataset.name = name;
+  c.addEventListener("change", render);
+  label.append(c, " " + icon + " " + name); box.appendChild(label);
+}
+for (const [title, list] of Object.entries(groups)) {
+  const box = el("div", "chips");
+  $("groups").append(el("h2", "", title), box);
+  list.forEach(([i, n], k) => addChip(box, i, n, k < 2));
+}
+const custom = el("div", "chips"); custom.style.marginTop = "8px";
+$("add").after(custom);
+"⭐ 🌱 🐶 📚 🎨 🎵 ⚽ 🍎 🥛 🧦 🧢 ☂️".split(" ").forEach(i => $("icon").add(new Option(i, i)));
+function render() {
+  const chosen = [...document.querySelectorAll(".chips input:checked")];
+  $("cards").replaceChildren(...chosen.map(c => {
+    const card = el("div", "task");
+    const name = el("div", "name"), done = el("div", "done");
+    name.append(zhuyin(c.dataset.name, c.dataset.zhuyin ? c.dataset.zhuyin.split(/\s+/) : ZHUYIN[c.dataset.name]));
+    done.append(zhuyin("完成打勾", ZHUYIN["完成打勾"]), " ⬜⬜⬜⬜⬜");
+    card.append(el("div", "icon", c.dataset.icon), name, done);
+    return card;
+  }));
+  $("count").textContent = "目前 " + chosen.length + " 張（每張 A4 可印 8 張）";
+}
+function add() {
+  const name = $("name").value.trim();
+  if (!name) { $("name").focus(); return; }
+  addChip(custom, $("icon").value, name, true);
+  custom.lastChild.querySelector("input").dataset.zhuyin = $("zy").value.trim();
+  $("name").value = ""; $("zy").value = ""; render();
+}
+$("add").addEventListener("click", add);
+$("name").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) add(); });
+$("clear").addEventListener("click", () => { document.querySelectorAll(".chips input").forEach(c => c.checked = false); render(); });
+$("print").addEventListener("click", () => window.print());
+render();
+</script>
+</body>
+</html>

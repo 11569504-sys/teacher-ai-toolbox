@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>投籃小高手</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;background:#f3f7fc;color:#25364a;text-align:center;line-height:1.6}
+main{max-width:420px;margin:auto;padding:10px}
+a{color:#3978bd}
+h1{color:#b85a12;margin:2px 0;font-size:26px}
+canvas{width:100%;max-width:400px;max-height:72vh;aspect-ratio:5/7;background:linear-gradient(#cfe8ff 70%,#d9a066 70%);border-radius:16px;touch-action:none;cursor:grab}
+.stats{display:flex;justify-content:space-around;font-weight:bold}
+button{font:inherit;font-weight:bold;background:#d96c1a;color:#fff;border:0;border-radius:10px;padding:10px 26px;cursor:pointer;margin-top:6px}
+</style>
+</head>
+<body>
+<main>
+<div style="text-align:left"><a href="index.html">← 回教師 AI 工具箱</a></div>
+<h1>🏀 投籃小高手</h1>
+<div>按住球往下拉，放開就投籃！</div>
+<div class="stats"><span>⏱ <span id="time">60</span> 秒</span><span>得分 <span id="score">0</span></span><span>最高 <span id="best">0</span></span></div>
+<canvas id="c" width="400" height="560" aria-label="投籃場地"></canvas>
+<div id="msg" aria-live="polite">按「開始比賽」</div>
+<button id="start" type="button">開始比賽</button>
+</main>
+<script>
+const $ = id => document.getElementById(id), c = $("c"), g = c.getContext("2d");
+const HOME = {x:200, y:470}, G = 900, R = 18, RIM = 36, HY = 180;
+let ball = {...HOME, vx:0, vy:0}, flying = false, scored = false, drag = null;
+let hx = 200, dir = 1, score = 0, best = 0, left = 60, playing = false, timer = 0, last = performance.now();
+function pos(e) { const r = c.getBoundingClientRect(); return {x:(e.clientX - r.left) * 400 / r.width, y:(e.clientY - r.top) * 560 / r.height}; }
+// 往下拉的距離換成出手速度
+function velocity(p) {
+  let vx = (HOME.x - p.x) * 6, vy = (HOME.y - p.y) * 9;
+  const s = Math.hypot(vx, vy), max = 1100;
+  if (s > max) { vx *= max / s; vy *= max / s; }
+  return {vx, vy};
+}
+function shoot(v) { ball = {...HOME, ...v}; flying = true; scored = false; $("msg").textContent = ""; }
+c.addEventListener("pointerdown", e => {
+  const p = pos(e);
+  if (playing && !flying && Math.hypot(p.x - HOME.x, p.y - HOME.y) < 60) { drag = p; c.setPointerCapture(e.pointerId); }
+});
+c.addEventListener("pointermove", e => { if (drag) drag = pos(e); });
+c.addEventListener("pointerup", e => {
+  if (!drag) return;
+  const v = velocity(pos(e)); drag = null;
+  if (playing && v.vy < -200) shoot(v);
+});
+c.addEventListener("pointercancel", () => drag = null);
+function step(dt) {
+  if (playing && score >= 10) {   // 得到 10 分後籃框開始移動
+    hx += dir * (score >= 20 ? 100 : 60) * dt;
+    if (hx > 310) dir = -1; if (hx < 90) dir = 1;
+  }
+  if (!flying) return;
+  const oy = ball.y;
+  ball.vy += G * dt; ball.x += ball.vx * dt; ball.y += ball.vy * dt;
+  if (ball.x < R) { ball.x = R; ball.vx = Math.abs(ball.vx) * .7; }
+  if (ball.x > 400 - R) { ball.x = 400 - R; ball.vx = -Math.abs(ball.vx) * .7; }
+  for (const rx of [hx - RIM, hx + RIM]) {   // 碰到籃框邊緣會彈開
+    const dx = ball.x - rx, dy = ball.y - HY, d = Math.hypot(dx, dy) || 1;
+    if (d < R + 4) {
+      const nx = dx / d, ny = dy / d, dot = ball.vx * nx + ball.vy * ny;
+      if (dot < 0) { ball.vx -= 1.6 * dot * nx; ball.vy -= 1.6 * dot * ny; }
+      ball.x = rx + nx * (R + 4); ball.y = HY + ny * (R + 4);
+    }
+  }
+  if (!scored && oy < HY && ball.y >= HY && Math.abs(ball.x - hx) < RIM - 6) {
+    scored = true; score += 2; $("score").textContent = score; $("msg").textContent = "進球！+2 分 🎉";
+  }
+  if (ball.y > 600) { flying = false; if (!scored) $("msg").textContent = "差一點，再來！"; ball = {...HOME, vx:0, vy:0}; }
+}
+function draw() {
+  g.clearRect(0, 0, 400, 560);
+  g.fillStyle = "#fff"; g.fillRect(hx - 60, HY - 90, 120, 80);
+  g.strokeStyle = "#c0392b"; g.lineWidth = 3; g.strokeRect(hx - 60, HY - 90, 120, 80); g.strokeRect(hx - 24, HY - 48, 48, 34);
+  g.strokeStyle = "#8899aa"; g.lineWidth = 2; g.beginPath();
+  for (let i = -3; i <= 3; i++) { g.moveTo(hx + i * 11, HY); g.lineTo(hx + i * 7, HY + 45); }
+  g.moveTo(hx - 28, HY + 24); g.lineTo(hx + 28, HY + 24); g.stroke();
+  if (drag) {   // 預測路線（只顯示前段）
+    const v = velocity(drag); g.fillStyle = "#d96c1a";
+    for (let t = .05; t < .5; t += .05) { g.beginPath(); g.arc(HOME.x + v.vx * t, HOME.y + v.vy * t + G * t * t / 2, 4, 0, 7); g.fill(); }
+  }
+  g.font = R * 2 + "px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillStyle = "#000"; g.fillText("🏀", ball.x, ball.y);
+  g.strokeStyle = "#e8590c"; g.lineWidth = 6; g.beginPath(); g.moveTo(hx - RIM, HY); g.lineTo(hx + RIM, HY); g.stroke();
+}
+function frame(now) {
+  let dt = Math.min((now - last) / 1000, .05); last = now;
+  for (; dt > 0; dt -= .008) step(Math.min(dt, .008));
+  draw(); requestAnimationFrame(frame);
+}
+function end() {
+  playing = false; drag = null; clearInterval(timer);
+  best = Math.max(best, score); $("best").textContent = best;
+  $("msg").textContent = "時間到！你得了 " + score + " 分";
+  $("start").hidden = false; $("start").textContent = "再比一次";
+}
+$("start").addEventListener("click", () => {
+  score = 0; left = 60; playing = true; flying = false; hx = 200; ball = {...HOME, vx:0, vy:0};
+  $("score").textContent = 0; $("time").textContent = 60; $("msg").textContent = "開始！"; $("start").hidden = true;
+  timer = setInterval(() => { $("time").textContent = --left; if (left <= 0) end(); }, 1000);
+});
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
