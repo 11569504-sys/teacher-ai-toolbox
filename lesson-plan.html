@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>教案設計小幫手</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;background:#f3f7fc;color:#25364a;line-height:1.7}
+main{max-width:720px;margin:auto;padding:24px 16px 48px}
+h1{color:#244b76;font-size:26px;margin:12px 0 4px}
+a{color:#3978bd}
+.card{background:#fff;border:1px solid #e2eaf4;border-radius:16px;padding:20px;margin-top:16px}
+label{display:block;font-weight:bold;margin:12px 0 4px}
+input,select,textarea{width:100%;font:inherit;padding:10px 12px;border:1px solid #d6e1ef;border-radius:10px;background:#fff}
+button{font:inherit;font-weight:bold;border:0;border-radius:10px;padding:11px 20px;background:#3978bd;color:#fff;cursor:pointer;margin:16px 8px 0 0}
+.note{color:#64748b;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<a href="index.html">← 回教師 AI 工具箱</a>
+<h1>🧑‍🏫 教案設計小幫手</h1>
+<div class="note">填寫年級、科目與主題，產生教案設計用的 AI 指令。</div>
+<form class="card" id="f"><label for="grade">年級</label><select id="grade" name="grade"><option>一年級</option><option>二年級</option><option>三年級</option><option>四年級</option><option>五年級</option><option>六年級</option></select><label for="subject">領域／科目</label><select id="subject" name="subject"><option>國語文</option><option>數學</option><option>英語文</option><option>自然科學</option><option>社會</option><option>生活課程</option><option>藝術</option><option>健康與體育</option><option>綜合活動</option><option>其他</option></select><label for="topic">單元或主題</label><input id="topic" name="topic" placeholder="例如：水的三態" required><label for="periods">節數（每節40分鐘）</label><select id="periods" name="periods"><option>1</option><option>2</option><option>3</option><option>4</option></select><label for="goal">學習目標或學生狀況（選填）</label><textarea id="goal" name="goal" rows="3" placeholder="例如：學生對實驗很有興趣，但不熟悉記錄方式"></textarea><button type="submit">產生指令</button></form>
+<div class="card">
+<label for="out">AI 指令（可自行修改）</label>
+<textarea id="out" rows="14"></textarea>
+<button type="button" id="copy">複製指令</button><span id="msg" class="note" role="status"></span>
+<p class="note">複製後貼到您常用的 AI 工具（如 ChatGPT、Claude、Gemini）。請勿輸入學生姓名等個人資料；AI 產生的內容可能有錯，使用前請先檢查。</p>
+</div>
+</main>
+<script>
+const TEMPLATE = "你是一位熟悉臺灣十二年國教課綱的國小教師。請用繁體中文設計一份教案。\n年級：{grade}\n領域／科目：{subject}\n單元主題：{topic}\n節數：{periods}節（每節40分鐘）\n學習目標或學生狀況：{goal}\n\n請包含：學習目標、教學準備、引起動機、發展活動、綜合活動（各標明分鐘數）、評量方式，以及針對學習較慢和較快學生的調整作法。不確定的課綱代碼請不要自行編造。";
+const f = document.getElementById("f"), out = document.getElementById("out"), msg = document.getElementById("msg");
+f.addEventListener("submit", e => {
+  e.preventDefault();
+  const d = new FormData(f);
+  out.value = TEMPLATE.replace(/\{(\w+)\}/g, (m, k) => (d.get(k) || "").trim() || "無特別要求");
+  msg.textContent = "";
+  out.scrollIntoView({behavior: "smooth", block: "nearest"});
+});
+document.getElementById("copy").addEventListener("click", async () => {
+  if (!out.value) { msg.textContent = "請先產生指令"; return; }
+  try { await navigator.clipboard.writeText(out.value); msg.textContent = "已複製"; }
+  catch (e) { out.select(); msg.textContent = "請按 Ctrl+C 複製"; }
+});
+</script>
+</body>
+</html>

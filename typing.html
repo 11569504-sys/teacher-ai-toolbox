@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>打字小俠</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;background:#f3f7fc;color:#25364a;line-height:1.7;text-align:center}
+main{max-width:640px;margin:auto;padding:20px 16px 40px}
+a{color:#3978bd}
+h1{color:#244b76;margin:8px 0}
+.card{background:#fff;border:1px solid #e2eaf4;border-radius:16px;padding:20px;margin-top:14px}
+select,button,input{font:inherit;padding:10px 14px;border-radius:10px;border:1px solid #d6e1ef;background:#fff}
+button{background:#3978bd;color:#fff;border:0;font-weight:bold;cursor:pointer}
+#target{font-size:64px;font-weight:bold;color:#244b76;min-height:112px;margin:10px 0}
+#hint{color:#64748b;min-height:28px}
+#word{font-size:24px;text-align:center;width:100%}
+.stats{display:flex;justify-content:space-around;font-weight:bold}
+.bad{background:#fdecec!important}
+</style>
+</head>
+<body>
+<main>
+<div style="text-align:left"><a href="index.html">← 回教師 AI 工具箱</a></div>
+<h1>🥋 打字小俠</h1>
+<div>60 秒內打對越多，功力越高！</div>
+<div class="card">
+<label for="mode">練習內容</label>
+<select id="mode">
+<option value="letter">英文字母</option>
+<option value="zhuyin">注音鍵盤</option>
+<option value="english">英文單字</option>
+<option value="chinese">中文詞語</option>
+</select>
+<button id="start" type="button">開始修練</button>
+</div>
+<div class="card" id="board">
+<div class="stats"><span>⏱ <span id="time">60</span> 秒</span><span>得分 <span id="score">0</span></span><span>打錯 <span id="miss">0</span></span></div>
+<div id="target">準備</div>
+<div id="hint" aria-live="polite">選好內容後按「開始修練」</div>
+<input id="word" autocomplete="off" autocapitalize="off" spellcheck="false" hidden aria-label="在這裡輸入">
+</div>
+</main>
+<script>
+const zhuyin = {Digit1:"ㄅ",KeyQ:"ㄆ",KeyA:"ㄇ",KeyZ:"ㄈ",Digit2:"ㄉ",KeyW:"ㄊ",KeyS:"ㄋ",KeyX:"ㄌ",KeyE:"ㄍ",KeyD:"ㄎ",KeyC:"ㄏ",KeyR:"ㄐ",KeyF:"ㄑ",KeyV:"ㄒ",Digit5:"ㄓ",KeyT:"ㄔ",KeyG:"ㄕ",KeyB:"ㄖ",KeyY:"ㄗ",KeyH:"ㄘ",KeyN:"ㄙ",KeyU:"ㄧ",KeyJ:"ㄨ",KeyM:"ㄩ",Digit8:"ㄚ",KeyI:"ㄛ",KeyK:"ㄜ",Comma:"ㄝ",Digit9:"ㄞ",KeyO:"ㄟ",KeyL:"ㄠ",Period:"ㄡ",Digit0:"ㄢ",KeyP:"ㄣ",Semicolon:"ㄤ",Slash:"ㄥ",Minus:"ㄦ"};
+const lists = {
+  english: ["apple","book","cat","dog","school","teacher","water","happy","friend","family","music","green","river","pencil","window"],
+  chinese: ["學校","老師","同學","朋友","快樂","讀書","天空","花園","太陽","月亮","故事","操場","鉛筆","認真","健康"]
+};
+const $ = id => document.getElementById(id);
+let mode, answer = "", score = 0, miss = 0, left = 60, timer = null;
+const pick = a => { let v; do { v = a[Math.floor(Math.random() * a.length)]; } while (v === answer && a.length > 1); return v; };
+function next() {
+  if (mode === "letter") { answer = pick("abcdefghijklmnopqrstuvwxyz".split("")); $("target").textContent = answer.toUpperCase(); $("hint").textContent = "按下鍵盤上的這個字母"; }
+  else if (mode === "zhuyin") { answer = pick(Object.keys(zhuyin)); $("target").textContent = zhuyin[answer]; $("hint").textContent = "找找看這個注音在哪個鍵（答錯會提示）"; }
+  else { answer = pick(lists[mode]); $("target").textContent = answer; $("word").value = ""; $("hint").textContent = "打完整個詞就會換下一個"; }
+}
+function hit() { $("score").textContent = ++score; next(); }
+function wrong() {
+  $("miss").textContent = ++miss;
+  $("board").classList.add("bad"); setTimeout(() => $("board").classList.remove("bad"), 200);
+  if (mode === "zhuyin") $("hint").textContent = "提示：按鍵 " + answer.replace("Key","").replace("Digit","").replace("Comma",",").replace("Period",".").replace("Semicolon",";").replace("Slash","/").replace("Minus","-");
+}
+function end() {
+  clearInterval(timer); timer = null;
+  const total = score + miss, rate = total ? Math.round(score / total * 100) : 0;
+  $("target").textContent = score + " 分";
+  $("hint").textContent = "時間到！正確率 " + rate + "%";
+  $("word").hidden = true; $("start").textContent = "再練一次";
+}
+$("start").addEventListener("click", () => {
+  clearInterval(timer);
+  mode = $("mode").value; score = miss = 0; left = 60; answer = "";
+  $("score").textContent = 0; $("miss").textContent = 0; $("time").textContent = 60;
+  const typed = mode === "english" || mode === "chinese";
+  $("word").hidden = !typed; next();
+  if (typed) $("word").focus(); else $("start").blur();
+  timer = setInterval(() => { $("time").textContent = --left; if (left <= 0) end(); }, 1000);
+});
+$("mode").addEventListener("change", () => { if (timer) { end(); $("hint").textContent = "已換練習內容，請重新開始"; } });
+document.addEventListener("keydown", e => {
+  if (!timer || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (mode === "letter" && /^Key[A-Z]$/.test(e.code)) { e.preventDefault(); e.code === "Key" + answer.toUpperCase() ? hit() : wrong(); }
+  if (mode === "zhuyin" && zhuyin[e.code]) { e.preventDefault(); e.code === answer ? hit() : wrong(); }
+});
+function check() { if (timer && $("word").value.trim().toLowerCase() === answer) hit(); }
+$("word").addEventListener("input", e => { if (!e.isComposing) check(); });
+$("word").addEventListener("compositionend", check);
+$("word").addEventListener("keydown", e => {
+  if (timer && e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && $("word").value) { wrong(); $("word").value = ""; }
+});
+</script>
+</body>
+</html>
