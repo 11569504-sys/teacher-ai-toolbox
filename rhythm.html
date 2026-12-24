@@ -93,6 +93,7 @@ function click(t,freq,type,vol,len){
 }
 async function play(p){
   ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
+  if(navigator.audioSession) navigator.audioSession.type='playback'; // iPhone、iPad 靜音模式也能出聲
   await ctx.resume(); stop();
   const t0=ctx.currentTime+.1;
   for(let i=0;i<4;i++) click(t0+i*BEAT,1500,'sine',.2,.06);
