@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>節奏配對大挑戰</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f1fb;color:#2f2a45;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;text-align:center;padding:14px}
+main{max-width:560px;margin:auto}
+h1{margin:6px 0;font-size:1.6rem}
+button{font:inherit;cursor:pointer;border:2px solid transparent;border-radius:12px;padding:9px 16px;margin:3px;background:#e6e0f5;color:inherit;touch-action:manipulation}
+button:disabled{opacity:.45;cursor:default}
+.on,#play{background:#5b4bb7;color:#fff;font-weight:bold}
+.opt{display:flex;align-items:center;width:100%;margin:8px 0;background:#fff;border-color:#d5cdee;padding:6px 10px}
+.opt:disabled{opacity:1}
+.opt b{font-size:1.3rem;width:1.8em;flex:none}
+.opt svg{width:100%;max-width:440px;height:auto}
+.opt.ok{background:#d3f0d9;border-color:#2e8b57}
+.opt.no{background:#fbd9d9;border-color:#c94a4a}
+#msg{min-height:1.7em;font-weight:bold;margin:8px 0}
+#beat{font-size:1.5rem;min-height:1.6em;letter-spacing:.3em;color:#5b4bb7}
+</style>
+</head>
+<body>
+<main>
+<h1>🥁 節奏配對大挑戰</h1>
+<div>聽一段節奏，選出正確的節奏譜</div>
+<div id="levels">
+  <button data-l="0" class="on">簡單</button><button data-l="1">中等</button><button data-l="2">困難</button>
+</div>
+<p>第 <span id="no">0</span>／10 題　得分 <span id="score">0</span></p>
+<div id="beat" aria-hidden="true"></div>
+<button id="play">開始遊戲</button>
+<div id="msg" aria-live="polite">先聽到 4 聲「滴」預備拍，接著才是題目</div>
+<div id="opts"></div>
+<button id="next" hidden>下一題 ▶</button>
+</main>
+<script>
+// 每種一拍的節奏：[起音位置]（以一拍為 1）
+const BEATS={q:[0],e:[0,.5],r:[],s:[0,.25,.5,.75],es:[0,.5,.75],se:[0,.25,.5],t:[0,1/3,2/3]};
+const LEVELS=[['q','e'],['q','e','r'],['q','e','r','s','es','se','t']];
+const BEAT=.66, TOTAL=10;
+const $=id=>document.getElementById(id);
+let level=0, ctx, answer=null, options=[], no=0, score=0, done=false, busy=false, timers=[], nodes=[];
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+
+function make(){
+  let p;
+  do{ p=[0,1,2,3].map(()=>pick(LEVELS[level])); }
+  while(p.filter(x=>x==='r').length>1 || new Set(p).size<2);
+  return p;
+}
+// 干擾選項只改 1～2 拍，才需要仔細聽
+function vary(p){
+  const q=p.slice();
+  const n=Math.random()<.6?1:2;
+  for(let k=0;k<n;k++){
+    const i=Math.floor(Math.random()*4);
+    q[i]=pick(LEVELS[level].filter(x=>x!==q[i]));
+  }
+  return q;
+}
+
+function svg(p){
+  let s='';
+  const head=x=>`<ellipse cx="${x}" cy="48" rx="6.5" ry="5" transform="rotate(-20 ${x} 48)"/><rect x="${x+4.5}" y="12" width="2" height="36"/>`;
+  const beam=(a,b,y)=>`<rect x="${a+4.5}" y="${y}" width="${b-a+2}" height="4.5"/>`;
+  p.forEach((t,i)=>{
+    const x0=14+i*100;
+    if(t==='r'){ s+=`<path d="M${x0+8} 14 l10 13 q-7 7 1 17 q-11 -5 -10 4 q1 6 7 10 q-17 -8 -13 -17 q3 -6 9 -2 l-9 -12 q9 -6 5 -13z"/>`; return; }
+    const xs=BEATS[t].map(o=>x0+6+o*84);
+    s+=xs.map(head).join('');
+    if(xs.length<2) return;
+    s+=beam(xs[0],xs[xs.length-1],12);
+    if(t==='t') s+=`<text x="${(xs[0]+xs[2])/2+6}" y="9" font-size="15" font-weight="bold" text-anchor="middle">3</text>`;
+    if(t==='s') s+=beam(xs[0],xs[3],20);
+    if(t==='es') s+=beam(xs[1],xs[2],20);
+    if(t==='se') s+=beam(xs[0],xs[1],20);
+  });
+  return `<svg viewBox="0 -4 410 66" fill="currentColor" aria-hidden="true">${s}<rect x="404" y="8" width="2.5" height="48"/></svg>`;
+}
+
+function stop(){
+  nodes.forEach(n=>{try{n.stop()}catch(e){}}); nodes=[];
+  timers.forEach(clearTimeout); timers=[]; $('beat').textContent='';
+}
+function click(t,freq,type,vol,len){
+  const o=ctx.createOscillator(), g=ctx.createGain();
+  o.type=type; o.frequency.value=freq;
+  g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.001,t+len);
+  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t+len); nodes.push(o);
+}
+async function play(p){
+  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
+  await ctx.resume(); stop();
+  const t0=ctx.currentTime+.1;
+  for(let i=0;i<4;i++) click(t0+i*BEAT,1500,'sine',.2,.06);
+  p.forEach((b,i)=>BEATS[b].forEach(o=>click(t0+(4+i+o)*BEAT,330,'triangle',.8,.13)));
+  for(let i=0;i<8;i++) timers.push(setTimeout(()=>$('beat').textContent=i<4?'預備 '+(i+1):'●'.repeat(i-3),100+i*BEAT*1000));
+  timers.push(setTimeout(()=>$('beat').textContent='',100+8*BEAT*1000));
+}
+
+function question(){
+  if(no>=TOTAL){ finish(); return; }
+  no++; done=false; $('no').textContent=no; $('next').hidden=true;
+  answer=make();
+  const set=new Map([[answer.join(),answer]]);
+  while(set.size<3){ const v=vary(answer); set.set(v.join(),v); }
+  options=[...set.values()].sort(()=>Math.random()-.5);
+  $('opts').innerHTML='';
+  options.forEach((p,i)=>{
+    const b=document.createElement('button');
+    b.className='opt'; b.innerHTML=`<b>${'ABC'[i]}</b>${svg(p)}`;
+    b.setAttribute('aria-label','選項 '+'ABC'[i]);
+    b.onclick=()=>choose(i); $('opts').appendChild(b);
+  });
+  $('msg').textContent='仔細聽，是哪一個？';
+  $('play').textContent='🔊 再聽一次';
+  play(answer);
+}
+function choose(i){
+  const b=$('opts').children;
+  if(done){ play(options[i]); return; }   // 作答後可點選項比較聽聽看
+  done=true; stop();
+  const right=options.findIndex(p=>p.join()===answer.join());
+  b[right].classList.add('ok');
+  if(i===right){ score++; $('score').textContent=score; $('msg').textContent='✅ 答對了！'; }
+  else{ b[i].classList.add('no'); $('msg').textContent='正確答案是 '+'ABC'[right]+'，點選項可以聽聽差別'; }
+  $('next').textContent=no<TOTAL?'下一題 ▶':'看成績'; $('next').hidden=false;
+}
+function finish(){
+  stop(); no=0; answer=null;
+  $('opts').innerHTML=''; $('next').hidden=true;
+  $('msg').textContent=`完成！答對 ${score}／${TOTAL} 題 ${score>=8?'🏆':'👏'}`;
+  $('play').textContent='再玩一次';
+}
+$('play').onclick=()=>{
+  if(answer){ play(answer); return; }
+  score=0; $('score').textContent=0; question();
+};
+$('next').onclick=question;
+$('levels').onclick=e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  level=+b.dataset.l;
+  document.querySelectorAll('#levels button').forEach(x=>x.classList.toggle('on',x===b));
+  stop(); no=score=0; answer=null;
+  $('no').textContent=$('score').textContent=0; $('opts').innerHTML=''; $('next').hidden=true;
+  $('play').textContent='開始遊戲'; $('msg').textContent='先聽到 4 聲「滴」預備拍，接著才是題目';
+};
+</script>
+</body>
+</html>

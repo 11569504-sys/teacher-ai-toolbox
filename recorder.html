@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>直笛指定音挑戰</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fdf6e9;color:#3b2f2f;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;text-align:center;padding:16px}
+main{max-width:560px;margin:auto}
+h1{margin:8px 0 4px;font-size:1.7rem}
+p{margin:6px 0}
+.card{background:#fff;border-radius:18px;padding:16px;margin:12px 0;box-shadow:0 3px 10px #0001}
+button{font:inherit;border:0;border-radius:12px;padding:10px 18px;margin:4px;background:#eadfcb;color:#3b2f2f;cursor:pointer}
+button.main{background:#d9622b;color:#fff;font-weight:bold}
+button.on{background:#3b6e5a;color:#fff}
+button:disabled{opacity:.45;cursor:default}
+#target{font-size:3.2rem;font-weight:bold;line-height:1.3}
+#staff{width:220px;height:130px}
+#meter{position:relative;height:18px;border-radius:9px;background:#eee;margin:8px 0}
+#zone{position:absolute;left:27.5%;width:45%;height:100%;background:#bfe3c6;border-radius:9px}
+#needle{position:absolute;top:-4px;width:6px;height:26px;margin-left:-3px;background:#3b2f2f;border-radius:3px;left:50%;display:none}
+#hold{height:10px;border-radius:5px;background:#eee;overflow:hidden}
+#holdbar{height:100%;width:0;background:#3b6e5a}
+#msg{font-size:1.25rem;font-weight:bold;min-height:2em}
+small{color:#7a6a5a}
+</style>
+</head>
+<body>
+<main>
+<h1>🎵 直笛指定音挑戰</h1>
+<p>看題目，用高音直笛把指定的音吹出來，穩穩吹住 1 秒就過關！</p>
+
+<div class="card">
+  <div id="levels">
+    <button data-l="0" class="on">入門：Sol La Si</button>
+    <button data-l="1">進階：加高音 Do Re</button>
+    <button data-l="2">挑戰：低音 Do～高音 Re</button>
+  </div>
+</div>
+
+<div class="card">
+  <div>第 <span id="no">0</span>／10 題　得分 <span id="score">0</span></div>
+  <div id="target">？</div>
+  <svg id="staff" viewBox="0 0 220 130" role="img" aria-label="五線譜"></svg>
+  <div id="meter"><div id="zone"></div><div id="needle"></div></div>
+  <div><small>偏低 ◀　音準　▶ 偏高</small></div>
+  <p>你吹的是：<b id="heard">－</b></p>
+  <div id="hold"><div id="holdbar"></div></div>
+  <p id="msg" aria-live="polite">按「開始」並允許使用麥克風</p>
+  <button id="start" class="main">開始</button>
+  <button id="demo" disabled>🔊 聽示範音</button>
+  <button id="skip" disabled>跳過</button>
+</div>
+<small>麥克風聲音只在這台裝置上判斷，不會錄音或上傳。<br>請在安靜的地方，一次一個人吹。</small>
+</main>
+
+<script>
+// 高音直笛實際音高比記譜高八度；step 是五線譜位置（中央 Do = 0）
+const NOTES=[
+ ['低音 Do',72,0],['Re',74,1],['Mi',76,2],['Fa',77,3],['Sol',79,4],['La',81,5],['Si',83,6],['高音 Do',84,7],['高音 Re',86,8]
+].map(([name,midi,step])=>({name,midi,step}));
+const LEVELS=[[4,5,6],[4,5,6,7,8],[0,1,2,3,4,5,6,7,8]];
+const NAMES=['Do','升Do','Re','升Re','Mi','Fa','升Fa','Sol','升Sol','La','升La','Si'];
+const TOTAL=10, HOLD=1000, TOL=45;
+const $=id=>document.getElementById(id);
+const freqOf=m=>440*Math.pow(2,(m-69)/12);
+let level=0, ctx, analyser, buf, running=false, target=null, no=0, score=0, held=0, last=0, muteUntil=0, waiting=false, timer=0;
+
+function drawStaff(n){
+  let s='';
+  for(let i=0;i<5;i++) s+=`<line x1="10" x2="210" y1="${30+i*16}" y2="${30+i*16}" stroke="#3b2f2f" stroke-width="1.5"/>`;
+  s+='<g transform="translate(36 78) scale(.8)" fill="none" stroke="#3b2f2f" stroke-width="3.6" stroke-linecap="round"><path d="M4 1C0 7-9 4-9-4C-9-13 0-18 8-16C18-13 21-2 17 7C13 17 0 21-10 17C-22 12-27-2-22-15C-16-30 8-40 12-58C16-73 12-86 6-86C-1-86-7-72-4-58L9 28C11 40 2 46-5 43"/><circle cx="-3" cy="38" r="3.5" fill="#3b2f2f"/></g>';
+  if(n){
+    const y=110-n.step*8; // step 2（Mi）在第一線 y=94
+    if(n.step===0) s+=`<line x1="112" x2="148" y1="${y}" y2="${y}" stroke="#3b2f2f" stroke-width="1.5"/>`;
+    s+=`<ellipse cx="130" cy="${y}" rx="10" ry="7.5" fill="#d9622b" transform="rotate(-20 130 ${y})"/>`;
+    const up=n.step<6;
+    s+=`<line x1="${up?139:121}" x2="${up?139:121}" y1="${y}" y2="${up?y-42:y+42}" stroke="#d9622b" stroke-width="2.5"/>`;
+  }
+  $('staff').innerHTML=s;
+}
+
+// YIN 音高偵測；回傳 Hz，聽不出來回傳 0
+function detect(data,rate){
+  let rms=0; for(const v of data) rms+=v*v;
+  if(Math.sqrt(rms/data.length)<0.01) return 0;
+  const max=Math.floor(rate/200), min=Math.floor(rate/2500), W=data.length-max;
+  const d=new Float32Array(max+1); d[0]=1; let sum=0;
+  for(let t=1;t<=max;t++){
+    let x=0; for(let i=0;i<W;i++){const k=data[i]-data[i+t]; x+=k*k;}
+    sum+=x; d[t]=sum?x*t/sum:1;
+  }
+  for(let t=min;t<max;t++){
+    if(d[t]<0.15){
+      while(t+1<max && d[t+1]<d[t]) t++;
+      const a=d[t-1],b=d[t],c=d[t+1],den=a-2*b+c;
+      return rate/(t+(den?(a-c)/(2*den):0));
+    }
+  }
+  return 0;
+}
+
+function next(){
+  waiting=false; held=0; $('holdbar').style.width='0';
+  if(no>=TOTAL){ finish(); return; }
+  no++; $('no').textContent=no;
+  let pool=LEVELS[level].filter(i=>NOTES[i]!==target);
+  target=NOTES[pool[Math.floor(Math.random()*pool.length)]];
+  $('target').textContent=target.name; drawStaff(target);
+  $('msg').textContent='請吹出 '+target.name;
+}
+
+function finish(){
+  running=false; target=null; drawStaff(); $('needle').style.display='none';
+  $('target').textContent=score>=8?'🏆':'👏';
+  $('msg').textContent=`完成！答對 ${score}／${TOTAL} 題`;
+  $('start').textContent='再玩一次'; $('start').disabled=false;
+  $('demo').disabled=$('skip').disabled=true;
+}
+
+function reset(){
+  clearTimeout(timer); running=false; target=null; no=score=held=0; waiting=false;
+  $('no').textContent=0; $('score').textContent=0; $('target').textContent='？'; $('heard').textContent='－';
+  $('holdbar').style.width='0'; $('needle').style.display='none'; drawStaff();
+  $('start').textContent='開始'; $('start').disabled=false; $('demo').disabled=$('skip').disabled=true;
+  $('msg').textContent='按「開始」並允許使用麥克風';
+}
+
+function loop(now){
+  requestAnimationFrame(loop);
+  const dt=Math.min(now-last,100); if(dt<40) return; last=now;
+  if(!running || waiting || performance.now()<muteUntil) return;
+  analyser.getFloatTimeDomainData(buf);
+  const f=detect(buf,ctx.sampleRate);
+  if(!f){
+    $('heard').textContent='－'; $('needle').style.display='none';
+    held=Math.max(0,held-dt*2);
+  }else{
+    const m=69+12*Math.log2(f/440), near=Math.round(m), cents=(m-target.midi)*100;
+    const known=NOTES.find(n=>n.midi===near);
+    $('heard').textContent=known?known.name:NAMES[(near%12+12)%12]+(near>86?'（很高）':near<72?'（很低）':'');
+    $('needle').style.display='block';
+    $('needle').style.left=Math.max(0,Math.min(100,50+cents/2))+'%';
+    if(Math.abs(cents)<=TOL){
+      held+=dt; $('msg').textContent='很好！穩住～';
+    }else{
+      held=0;
+      const diff=near-target.midi;
+      $('msg').textContent= diff===12?'高了八度：吹氣輕一點，檢查拇指孔'
+        : diff===-12?'低了八度：檢查拇指孔的按法'
+        : cents>0?'太高了，看看指法、氣輕一點':'太低了，看看指法、孔要按緊';
+    }
+  }
+  $('holdbar').style.width=Math.min(100,held/HOLD*100)+'%';
+  if(held>=HOLD){
+    waiting=true; score++; $('score').textContent=score;
+    $('msg').textContent='✅ 答對了！';
+    timer=setTimeout(next,1200);
+  }
+}
+
+$('start').onclick=async()=>{
+  $('start').disabled=true;
+  try{
+    if(!analyser){
+      const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+      ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
+      analyser=ctx.createAnalyser(); analyser.fftSize=2048; buf=new Float32Array(2048);
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      requestAnimationFrame(loop);
+    }
+    await ctx.resume();
+  }catch(e){
+    $('start').disabled=false;
+    $('msg').textContent='無法使用麥克風，請在瀏覽器允許麥克風權限後再試';
+    return;
+  }
+  no=score=0; $('score').textContent=0; target=null; running=true;
+  $('demo').disabled=$('skip').disabled=false; next();
+};
+
+$('demo').onclick=()=>{
+  if(!target) return;
+  const o=ctx.createOscillator(), g=ctx.createGain(), t=ctx.currentTime;
+  o.type='triangle'; o.frequency.value=freqOf(target.midi);
+  g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(.25,t+.05);
+  g.gain.setValueAtTime(.25,t+1); g.gain.linearRampToValueAtTime(0,t+1.2);
+  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t+1.25);
+  muteUntil=performance.now()+1600; held=0; $('holdbar').style.width='0'; // 示範音不算分
+};
+$('skip').onclick=()=>{ if(running&&!waiting) next(); };
+$('levels').onclick=e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  level=+b.dataset.l;
+  document.querySelectorAll('#levels button').forEach(x=>x.classList.toggle('on',x===b));
+  reset();
+};
+drawStaff();
+</script>
+</body>
+</html>
