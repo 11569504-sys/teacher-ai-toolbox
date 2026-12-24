@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>班導小幫手｜班級管理台</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef4f8;color:#21384a;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:2px solid #d5e3ee;border-radius:10px;padding:8px 14px;margin:3px;background:#fff;touch-action:manipulation}
+button:disabled{opacity:.4;cursor:default}
+.main{background:#24688f;border-color:#24688f;color:#fff;font-weight:bold}
+input,textarea,select{border:1px solid #bfd2e0;border-radius:8px;padding:8px;background:#fff}
+textarea{width:100%;min-height:130px}
+input[type=number]{width:6em}
+#app{display:flex;min-height:100vh;align-items:flex-start}
+nav{width:200px;flex:none;background:#163e59;color:#fff;padding:14px 10px;position:sticky;top:0;height:100vh;overflow:auto}
+nav h2{margin:0 6px;font-size:1.15rem;overflow-wrap:anywhere}
+nav p{margin:2px 6px 12px;opacity:.75;font-size:.9rem}
+nav button{display:block;width:100%;margin:4px 0;text-align:left;background:transparent;border-color:transparent;color:#fff}
+nav button.on{background:#fff;color:#163e59;font-weight:bold}
+nav a{display:block;color:#cde4f3;font-size:.85rem;margin:14px 6px}
+main{flex:1;min-width:0;padding:16px;max-width:1100px;margin:0 auto}
+h1{margin:4px 0 10px}
+h3{margin:0 0 8px}
+.card{background:#fff;border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 2px 10px #163e5912}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.cols .card{margin:0}
+.students{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
+.students button{margin:0;padding:8px 3px;overflow-wrap:anywhere}
+.students b{display:block;font-size:1.5rem;color:#24688f}
+.students small{display:block;color:#66818f}
+.students .sel{border-color:#e79a20;background:#fff0d1}
+.st1{background:#ffe0df;border-color:#e59b98}.st2{background:#fff0c4;border-color:#e2bd5a}.st3{background:#d6f0db;border-color:#86bf92}
+.tile{display:block;text-align:left;width:100%;margin:0;padding:16px}
+.tile span{font-size:1.8rem;display:block}
+.tile small{display:block;color:#66818f}
+.pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.big{font-size:clamp(4rem,14vw,10rem);font-weight:bold;text-align:center;line-height:1.2;font-variant-numeric:tabular-nums}
+.stage{text-align:center}
+.stage:fullscreen{background:#163e59;color:#fff;padding:5vh 5vw;overflow:auto}
+.stage:fullscreen button{color:#21384a}
+.stage:fullscreen .pre{font-size:5vh;line-height:1.7;text-align:left}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#21384a;color:#fff;border-radius:10px;padding:10px 18px;z-index:9;max-width:90%}
+#toast:empty{display:none}
+@media(max-width:700px){
+  #app{display:block}
+  nav{width:auto;height:auto;display:flex;overflow-x:auto;padding:6px;z-index:5}
+  nav h2,nav p{display:none}
+  nav button,nav a{flex:none;width:auto;white-space:nowrap;margin:2px;align-self:center}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast" role="status"></div>
+<script>
+const KEY='classhub-v1';
+const REASONS='發言 1\n作業準時 1\n幫助同學 2\n打掃認真 1\n表現優異 3\n需要提醒 -1';
+const REWARDS='優先選座位 10\n免抄寫一次 15\n當小老師 8\n小禮物 20';
+const STATUS=['未交','需訂正','完成'];
+let data=null, view='home', sel=new Set(), hwId=null, toastTimer=0;
+const app=document.getElementById('app');
+
+// ---------- 小工具 ----------
+function h(tag,attrs={},...kids){
+  const e=document.createElement(tag);
+  for(const [k,v] of Object.entries(attrs)){
+    if(k.startsWith('on')) e[k]=v; else if(k==='class') e.className=v;
+    else if(k==='value') e.value=v; else if(v!==false) e.setAttribute(k,v);
+  }
+  e.append(...kids.flat().filter(x=>x!==null&&x!==false));
+  return e;
+}
+const btn=(text,fn,cls='')=>h('button',{type:'button',class:cls,onclick:fn},text);
+function toast(t){const e=document.getElementById('toast');e.textContent=t;clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.textContent='',2500)}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){toast('⚠️ 無法儲存，請下載備份')}}
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const who=no=>{const s=data.students.find(x=>x.no===no);return s?(s.name||no+' 號'):no+' 號'};
+const parse=t=>t.split('\n').map(l=>l.trim().match(/^(.+?)[\s,，]+([+-]?\d+)$/)).filter(Boolean).map(m=>({label:m[1],n:+m[2]}));
+const student=(no,name='')=>({no,name,pts:0,total:0});
+const valid=d=>d&&typeof d.cls==='string'&&Array.isArray(d.students)&&d.students.length>0&&d.students.every(s=>s&&Number.isInteger(s.no)&&typeof s.name==='string'&&Number.isFinite(s.pts)&&Number.isFinite(s.total))&&Array.isArray(d.log)&&Array.isArray(d.hw)&&d.hw.every(a=>a&&typeof a.title==='string'&&a.st)&&Array.isArray(d.groups)&&d.groups.every(Array.isArray)&&d.board&&typeof d.reasons==='string'&&typeof d.rewards==='string';
+try{const d=JSON.parse(localStorage.getItem(KEY));if(valid(d))data=d}catch(e){}
+function beep(){
+  try{const c=new (window.AudioContext||window.webkitAudioContext)();
+    [0,.35,.7].forEach(t=>{const o=c.createOscillator(),g=c.createGain();o.frequency.value=880;g.gain.value=.3;o.connect(g).connect(c.destination);o.start(c.currentTime+t);o.stop(c.currentTime+t+.2)});
+    setTimeout(()=>c.close(),1500);
+  }catch(e){}
+}
+const full=el=>{if(document.fullscreenElement)document.exitFullscreen();else el.requestFullscreen?.()};
+
+// ---------- 第一次設定 ----------
+function setup(){
+  const name=h('input',{placeholder:'例如：三年一班',maxlength:20});
+  const count=h('input',{type:'number',min:1,max:60,value:25});
+  app.replaceChildren(h('main',{},h('div',{class:'card'},
+    h('h1',{},'👋 班導小幫手'),h('p',{},'第一次使用，先設定你的班級（之後可以在「設定」修改）'),
+    h('p',{},h('label',{},'班級名稱　',name)),h('p',{},h('label',{},'班級人數　',count)),
+    btn('開始使用',()=>{
+      const n=Math.floor(+count.value);
+      if(!(n>=1&&n<=60)) return toast('人數請填 1～60');
+      data={cls:name.value.trim()||'我的班級',students:Array.from({length:n},(_,i)=>student(i+1)),
+        reasons:REASONS,rewards:REWARDS,log:[],hw:[],groups:[],board:{}};
+      save();render();
+    },'main'),
+    h('p',{},'已經有備份檔？',restoreButton()))));
+}
+function restoreButton(){
+  const file=h('input',{type:'file',accept:'.json',hidden:true,onchange:async e=>{
+    const f=e.target.files[0];e.target.value='';if(!f)return;
+    try{const d=JSON.parse(await f.text());if(!valid(d))throw 0;
+      if(data&&!confirm('用備份檔覆蓋目前資料？'))return;
+      data=d;sel.clear();hwId=null;save();view='home';render();toast('已還原備份');
+    }catch(x){toast('這不是班導小幫手的備份檔')}
+  }});
+  return h('span',{},btn('還原備份檔',()=>file.click()),file);
+}
+
+// ---------- 各頁面 ----------
+const PAGES=[
+  ['home','🏠','首頁',''],['board','📝','聯絡簿黑板','寫今日事項，可全螢幕投影'],['points','⭐','加分獎勵','加點、兌換獎勵'],
+  ['hw','📚','作業訂正','誰未交、誰要訂正'],['groups','👥','分組模式','隨機分組、小組加分'],
+  ['draw','🎲','抽籤計時','抽人回答、活動倒數'],['exam','⏰','考試計時','大字倒數，適合投影'],['set','⚙️','設定','']];
+const pending=a=>data.students.filter(s=>(a.st[s.no]||0)<2).length;
+function go(v){view=v;sel.clear();render();scrollTo(0,0)}
+
+const VIEWS={
+home(){
+  const text=data.board[today()]||'';
+  return [h('h1',{},new Date().toLocaleDateString('zh-TW',{month:'long',day:'numeric',weekday:'long'})),
+    h('div',{class:'cols',style:'margin-bottom:12px'},
+      h('div',{class:'card'},h('h3',{},'待處理提醒'),
+        h('p',{},'今日聯絡簿：'+(text?'已填寫':'尚未填寫')),
+        h('p',{},`作業未完成：${data.hw.reduce((n,a)=>n+pending(a),0)} 人次`),
+        h('p',{},'分組狀態：'+(data.groups.length?data.groups.length+' 組':'未分組'))),
+      h('div',{class:'card'},h('h3',{},'今日聯絡簿'),h('div',{class:'pre'},text||'今天還沒有內容'),btn('填寫',()=>go('board')))),
+    h('div',{class:'cols'},PAGES.slice(1,-1).map(([id,icon,title,desc])=>
+      h('button',{class:'tile',onclick:()=>go(id)},h('span',{},icon),h('b',{},title),h('small',{},desc))))];
+},
+board(){
+  let day=today();
+  const show=h('div',{class:'pre'}), ta=h('textarea',{placeholder:'1. 國語習作第 5 頁\n2. 明天帶直笛'});
+  const load=()=>{ta.value=data.board[day]||'';show.textContent=ta.value};
+  ta.oninput=()=>{data.board[day]=ta.value;show.textContent=ta.value;save()};
+  const stage=h('div',{class:'card stage'},h('h1',{},data.cls+' 聯絡簿'),show,btn('全螢幕／離開',()=>full(stage)));
+  load();
+  return [h('h1',{},'📝 聯絡簿黑板'),h('div',{class:'card'},
+    h('label',{},'日期　',h('input',{type:'date',value:day,onchange:e=>{day=e.target.value||today();load()}})),
+    h('p',{},ta),h('small',{},'打字會自動儲存')),stage];
+},
+points(){
+  const grid=h('div',{class:'students'},data.students.map(s=>{
+    const b=h('button',{class:sel.has(s.no)?'sel':'','aria-pressed':sel.has(s.no),onclick:()=>{sel.has(s.no)?sel.delete(s.no):sel.add(s.no);render()}},
+      who(s.no),h('b',{},String(s.pts)),h('small',{},'累積 '+s.total));
+    return b;
+  }));
+  return [h('h1',{},'⭐ 加分獎勵'),
+    h('div',{class:'card'},btn('全選',()=>{sel=new Set(data.students.map(s=>s.no));render()}),btn('取消選取',()=>{sel.clear();render()}),
+      data.groups.map((g,i)=>btn(`選第 ${i+1} 組`,()=>{sel=new Set(g);render()})),grid),
+    h('div',{class:'card'},h('h3',{},'加點／扣點'),parse(data.reasons).map(r=>btn(`${r.label} ${r.n>0?'+':''}${r.n}`,()=>{
+      if(!sel.size) return toast('請先點選學生');
+      give([...sel],r.n,`${r.label} ${r.n>0?'+':''}${r.n}`,true);
+    }))),
+    h('div',{class:'card'},h('h3',{},'兌換獎勵（只扣可用點數）'),parse(data.rewards).filter(r=>r.n>0).map(r=>btn(`🎁 ${r.label}（${r.n} 點）`,()=>{
+      if(sel.size!==1) return toast('兌換請只選 1 位學生');
+      const s=data.students.find(x=>sel.has(x.no));
+      if(s.pts<r.n) return toast(`${who(s.no)} 還差 ${r.n-s.pts} 點`);
+      if(confirm(`${who(s.no)} 用 ${r.n} 點兌換「${r.label}」？`)) give([s.no],-r.n,`兌換 ${r.label} -${r.n}`,false);
+    }))),
+    h('div',{class:'card'},h('h3',{},'紀錄'),btn('↩ 復原上一步',undo),
+      h('ul',{},data.log.slice(-15).reverse().map(x=>h('li',{},`${x.time}　${x.who.map(who).join('、')}　${x.label}`))))];
+},
+hw(){
+  const title=h('input',{placeholder:'例如：數學習作 p.12',maxlength:40});
+  const a=data.hw.find(x=>x.id===hwId)||data.hw[data.hw.length-1];
+  hwId=a?a.id:null;
+  const add=()=>{const t=title.value.trim();if(!t)return toast('請輸入作業名稱');const id=Date.now();data.hw.push({id,title:t,st:{}});hwId=id;save();render()};
+  title.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)add()};
+  const out=[h('h1',{},'📚 作業訂正'),h('div',{class:'card'},title,btn('新增作業',add,'main'))];
+  if(!a) return out;
+  out.push(h('div',{class:'card'},data.hw.slice().reverse().map(x=>btn(`${x.title}（剩 ${pending(x)}）`,()=>{hwId=x.id;render()},x.id===a.id?'main':''))),
+    h('div',{class:'card'},h('h3',{},a.title),h('p',{},'點學生切換：🔴 未交 → 🟡 需訂正 → 🟢 完成'),
+      h('div',{class:'students'},data.students.map(s=>{const v=a.st[s.no]||0;
+        return h('button',{class:'st'+(v+1),onclick:()=>{a.st[s.no]=(v+1)%3;save();render()}},who(s.no),h('small',{},STATUS[v]))})),
+      btn('全部設為完成',()=>{if(confirm('全班都設為完成？')){data.students.forEach(s=>a.st[s.no]=2);save();render()}}),
+      btn('刪除這項作業',()=>{if(confirm(`刪除「${a.title}」？`)){data.hw=data.hw.filter(x=>x!==a);hwId=null;save();render()}})));
+  return out;
+},
+groups(){
+  const n=h('input',{type:'number',min:2,max:Math.max(2,data.students.length),value:data.groups.length||Math.min(6,data.students.length)});
+  return [h('h1',{},'👥 分組模式'),h('div',{class:'card'},h('label',{},'分成幾組　',n),
+    btn('隨機分組',()=>{
+      const k=Math.floor(+n.value);
+      if(!(k>=1&&k<=data.students.length)) return toast('組數不能超過人數');
+      const all=shuffle(data.students.map(s=>s.no));
+      data.groups=Array.from({length:k},(_,i)=>all.filter((_,j)=>j%k===i).sort((a,b)=>a-b));save();render();
+    },'main'),data.groups.length?btn('清除分組',()=>{data.groups=[];save();render()}):null),
+    h('div',{class:'cols'},data.groups.map((g,i)=>h('div',{class:'card'},h('h3',{},`第 ${i+1} 組`),h('p',{},g.map(who).join('、')),
+      btn('全組 +1',()=>give(g,1,`第 ${i+1} 組加分 +1`,true)))))];
+},
+draw(){
+  let bag=[];
+  const name=h('div',{class:'big'},'？');
+  const min=h('input',{type:'number',min:1,max:180,value:3});
+  const t=timer(()=>+min.value*60);
+  return [h('h1',{},'🎲 抽籤計時'),h('div',{class:'card stage'},h('h3',{},'抽籤（抽完一輪才會重複）'),name,
+      btn('抽一位',()=>{if(!bag.length)bag=shuffle(data.students.map(s=>s.no));name.textContent=who(bag.pop())},'main')),
+    h('div',{class:'card stage'},h('h3',{},'活動倒數'),h('label',{},'分鐘　',min),t)];
+},
+exam(){
+  const subject=h('input',{placeholder:'考試科目，例如：數學',maxlength:20});
+  const heading=h('h1',{},'考試時間'), now=h('h3',{'data-clock':'1'},'');
+  subject.oninput=()=>heading.textContent=subject.value?subject.value+' 考試':'考試時間';
+  const min=h('input',{type:'number',min:1,max:180,value:40});
+  const stage=h('div',{class:'card stage'},heading,now,timer(()=>+min.value*60));
+  stage.append(btn('全螢幕／離開',()=>full(stage)));
+  return [h('h1',{},'⏰ 考試計時'),h('div',{class:'card'},subject,' ',h('label',{},'考幾分鐘　',min)),stage];
+},
+set(){
+  const name=h('input',{value:data.cls,maxlength:20});
+  const count=h('input',{type:'number',min:1,max:60,value:data.students.length});
+  const names=h('textarea',{value:data.students.map(s=>s.name).join('\n'),placeholder:'第 1 行是 1 號、第 2 行是 2 號…（可留空，只顯示座號）'});
+  const reasons=h('textarea',{value:data.reasons}), rewards=h('textarea',{value:data.rewards});
+  return [h('h1',{},'⚙️ 設定'),h('div',{class:'card'},
+      h('p',{},h('label',{},'班級名稱　',name)),h('p',{},h('label',{},'班級人數　',count)),
+      h('div',{class:'cols'},h('label',{},'學生姓名（選填）',names),h('label',{},'加扣點項目（名稱 點數）',reasons),h('label',{},'獎勵（名稱 點數）',rewards)),
+      btn('儲存設定',()=>{
+        const n=Math.floor(+count.value);
+        if(!(n>=1&&n<=60)) return toast('人數請填 1～60');
+        const old=data.students.length;
+        if(n<old&&!confirm(`人數減少，${n+1}～${old} 號的點數和作業紀錄會刪除，確定嗎？`)) return;
+        const list=names.value.split('\n');
+        data.students=Array.from({length:n},(_,i)=>({...(data.students[i]||student(i+1)),name:(list[i]||'').trim()}));
+        if(n!==old){
+          data.groups=[];
+          data.log=data.log.filter(x=>x.who.every(no=>no<=n));
+          data.hw.forEach(a=>Object.keys(a.st).forEach(no=>{if(+no>n)delete a.st[no]}));
+        }
+        data.cls=name.value.trim()||'我的班級';data.reasons=reasons.value;data.rewards=rewards.value;
+        sel.clear();save();render();toast('設定已儲存');
+      },'main')),
+    h('div',{class:'card'},h('h3',{},'備份'),
+      btn('下載備份檔',()=>download(data.cls+'_備份.json',JSON.stringify(data),'application/json')),restoreButton(),
+      btn('匯出點數表（Excel）',()=>download(data.cls+'_點數.csv','\ufeff座號,姓名,可用點數,累積點數\n'+data.students.map(s=>{
+        const nm=/^[=+\-@]/.test(s.name)?"'"+s.name:s.name;return `${s.no},"${nm.replace(/"/g,'""')}",${s.pts},${s.total}`}).join('\n'),'text/csv')),
+      btn('清除全部資料',()=>{if(confirm('清除班級所有資料？建議先下載備份。')){data=null;try{localStorage.removeItem(KEY)}catch(e){}view='home';render()}}),
+      h('p',{},h('small',{},'資料只存在這台電腦的這個瀏覽器，不會上傳。換電腦請先下載備份。')))];
+}};
+
+function give(nos,d,label,earn){
+  data.students.forEach(s=>{if(nos.includes(s.no)){s.pts+=d;if(earn)s.total+=d}});
+  data.log.push({who:[...nos],d,earn,label,time:new Date().toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})});
+  data.log=data.log.slice(-300);
+  sel.clear();save();render();toast('✅ '+label);
+}
+function undo(){
+  const x=data.log.pop();if(!x)return toast('沒有可以復原的紀錄');
+  data.students.forEach(s=>{if(x.who.includes(s.no)){s.pts-=x.d;if(x.earn)s.total-=x.d}});
+  save();render();toast('已復原：'+x.label);
+}
+function download(name,text,type){
+  const a=h('a',{href:URL.createObjectURL(new Blob([text],{type})),download:name});
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+// 以結束時間計算，分頁切到背景也不會變慢
+function timer(seconds){
+  let left=null,end=0,id=0;
+  const out=h('div',{class:'big'});
+  const fmt=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+  const paint=()=>out.textContent=fmt(left===null?Math.max(0,Math.round(seconds()||0)):left);
+  const stop=()=>{clearInterval(id);id=0};
+  const start=()=>{
+    if(id)return;
+    if(!left)left=Math.round(seconds());
+    if(!(left>0)){left=null;return toast('請填分鐘數')}
+    end=Date.now()+left*1000;paint();
+    id=setInterval(()=>{
+      if(!out.isConnected)return stop();   // 已離開這一頁
+      left=Math.max(0,Math.ceil((end-Date.now())/1000));paint();
+      if(!left){stop();beep();toast('⏰ 時間到！')}
+    },200);
+  };
+  queueMicrotask(paint);
+  return h('div',{},out,btn('開始',start,'main'),btn('暫停',stop),btn('重設',()=>{stop();left=null;paint()}));
+}
+setInterval(()=>document.querySelectorAll('[data-clock]').forEach(e=>e.textContent='現在時間 '+new Date().toLocaleTimeString('zh-TW',{hour12:false})),500);
+
+function render(){
+  if(!data) return setup();
+  const y=scrollY;
+  app.replaceChildren(
+    h('nav',{},h('h2',{},data.cls),h('p',{},data.students.length+' 位學生'),
+      PAGES.map(([id,icon,title])=>btn(icon+' '+title,()=>go(id),id===view?'on':'')),
+      h('a',{href:'index.html'},'← 回工具箱')),
+    h('main',{},VIEWS[view]()));
+  scrollTo(0,y);
+}
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>班級座位安排小幫手</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6f1;color:#27382c;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;padding:14px}
+main{max-width:920px;margin:auto}
+a{color:#2f6f4a}
+h1{text-align:center;margin:6px 0}
+h2{font-size:1.1rem;margin:0 0 10px}
+section{background:#fff;border-radius:14px;padding:14px;margin:10px 0;box-shadow:0 2px 8px #0000000d}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:2px solid #cfdccf;border-radius:10px;background:#fff;padding:7px 14px;margin:3px}
+.main{background:#2f6f4a;border-color:#2f6f4a;color:#fff;font-weight:bold}
+.on{background:#d8ecd9;border-color:#2f6f4a;font-weight:bold}
+input,select,textarea{border:1px solid #bdcdbd;border-radius:7px;padding:5px;background:#fff}
+input[type=number]{width:5em}
+input[type=checkbox]{width:1.2em;height:1.2em}
+textarea{width:100%;min-height:80px}
+.scroll{overflow:auto;max-height:380px}
+table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid #e3ebe3;padding:4px;text-align:center;white-space:nowrap}
+th{position:sticky;top:0;background:#fff}
+#board{background:#2d4a3a;color:#fff;text-align:center;border-radius:8px;padding:6px;margin:8px auto;width:60%;letter-spacing:.4em}
+#grid{display:grid;gap:8px}
+#grid button{margin:0;min-height:62px;padding:4px 2px;overflow-wrap:anywhere;min-width:0}
+#grid small{display:block;font-size:.72rem;color:#687b6d}
+#grid .empty{border-style:dashed;color:#9aaa9c}
+#grid .off{background:#e6e9e6;color:#9aa19a}
+#grid .pick{border-color:#e09b1c;background:#fff0cd}
+#grid .bad{border-color:#c94a4a;background:#fbdede}
+#report{font-weight:bold}
+#msg{min-height:1.5em;font-weight:bold;color:#a55}
+@media print{
+  body{background:#fff;padding:0}
+  .noprint,#grid small,#report{display:none!important}
+  section{box-shadow:none;padding:0}
+  #grid button{color:#000;background:#fff!important;border:1.5px solid #555!important}
+  #grid .off{visibility:hidden}
+  #board{color:#000;background:#fff;border:1.5px solid #000}
+}
+</style>
+</head>
+<body>
+<main>
+<a class="noprint" href="index.html">← 回教師 AI 工具箱</a>
+<h1>🪑 班級座位安排小幫手</h1>
+
+<section class="noprint">
+  <h2>① 教室與人數</h2>
+  <label>班級人數 <input id="count" type="number" min="1" max="60"></label>　
+  <label>橫排（前到後） <input id="rows" type="number" min="1" max="10"></label>　
+  <label>直行（左到右） <input id="cols" type="number" min="1" max="10"></label>
+</section>
+
+<section class="noprint">
+  <h2>② 學生條件（身高、姓名可不填）</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>座號</th><th>姓名</th><th>身高 cm</th><th>視力需坐前</th><th>特殊需求</th></tr></thead>
+    <tbody id="people"></tbody>
+  </table></div>
+</section>
+
+<section class="noprint">
+  <h2>③ 座位規則</h2>
+  <p><label>不能坐在一起（一行一組，填座號，例如：3, 7）<textarea id="apart" placeholder="3, 7&#10;12, 15, 20"></textarea></label></p>
+  <label>「相鄰」的定義 <select id="near"><option value="8">前後左右＋斜角</option><option value="4">只算前後左右</option></select></label>　
+  <label>「前排」是前 <input id="front" type="number" min="1" max="10"> 排</label>　
+  <label><input id="byHeight" type="checkbox"> 依身高（矮前高後）</label>
+</section>
+
+<p class="noprint" style="text-align:center">
+  <button id="go" class="main">🎲 隨機排座位</button>
+  <button id="print">🖨️ 列印座位表</button>
+</p>
+<div id="msg" class="noprint" aria-live="polite"></div>
+
+<section>
+  <div class="noprint">
+    點座位的動作：
+    <button data-m="swap" class="on">對調兩人</button>
+    <button data-m="lock">固定／解除 🔒</button>
+    <button data-m="off">設為沒有座位</button>
+    <button id="flip">切換老師視角</button>
+  </div>
+  <div id="board">黑板</div>
+  <div id="grid"></div>
+  <p id="report"></p>
+</section>
+<p class="noprint" style="font-size:.85rem;color:#687b6d">資料只存在這台電腦的瀏覽器，不會上傳。列印的座位表不會顯示身高、視力等條件。</p>
+</main>
+<script>
+const KEY='seat-helper-v1';
+const $=id=>document.getElementById(id);
+const person=()=>({name:'',h:'',eye:false,need:''});
+let S={count:28,rows:5,cols:6,front:2,near:'8',byHeight:true,apart:'',people:[],seats:[],off:[],lock:[],flip:false};
+try{const d=JSON.parse(localStorage.getItem(KEY)); if(d&&Array.isArray(d.people)&&Array.isArray(d.seats)&&Array.isArray(d.off)&&Array.isArray(d.lock)) S={...S,...d}}catch(e){}
+let mode='swap', pick=null;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const say=t=>$('msg').textContent=t;
+const clamp=(v,a,z,d)=>Number.isFinite(v=Math.floor(+v))&&v>=a?Math.min(v,z):d;
+const who=n=>S.people[n-1]?.name?`${n} ${S.people[n-1].name}`:n+' 號';
+const rc=i=>[Math.floor(i/S.cols),i%S.cols];
+
+function pairs(){
+  const out=[];
+  for(const line of S.apart.split('\n')){
+    const a=[...new Set((line.match(/\d+/g)||[]).map(Number).filter(n=>n>=1&&n<=S.count))];
+    for(let i=0;i<a.length;i++) for(let j=i+1;j<a.length;j++) out.push([a[i],a[j]]);
+  }
+  return out;
+}
+const adjacent=(i,j)=>{const [a,b]=rc(i),[c,d]=rc(j),x=Math.abs(a-c),y=Math.abs(b-d);return S.near==='8'?Math.max(x,y)===1:x+y===1};
+
+// 檢查一張座位表：回傳分數（越低越好）與違反的規則
+function check(seats,P){
+  const at={}; seats.forEach((n,i)=>{if(n) at[n]=i});
+  let cost=0; const bad=[], seatsBad=new Set();
+  const flag=(c,text,...ns)=>{cost+=c;bad.push(text);ns.forEach(n=>seatsBad.add(at[n]))};
+  for(const [a,b] of P) if(at[a]!==undefined&&at[b]!==undefined&&adjacent(at[a],at[b])) flag(10000,`${who(a)}、${who(b)} 相鄰`,a,b);
+  for(let n=1;n<=S.count;n++){
+    const i=at[n]; if(i===undefined) continue;
+    const p=S.people[n-1], [r,c]=rc(i);
+    if((p.eye||p.need==='front')&&r>=S.front) flag(8000+r*100,`${who(n)} 需要坐前排`,n);
+    if(p.need==='back'&&r<S.rows-S.front) flag(8000-r*100,`${who(n)} 需要坐後排`,n);
+    if(p.need==='side'&&c>0&&c<S.cols-1) flag(8000,`${who(n)} 需要靠邊`,n);
+  }
+  if(S.byHeight) for(let c=0;c<S.cols;c++){
+    let tallest=0;
+    for(let r=0;r<S.rows;r++){
+      const n=seats[r*S.cols+c], h=n?+S.people[n-1].h:0;
+      if(!h) continue;
+      if(h<tallest) cost+=(tallest-h)*10;
+      tallest=Math.max(tallest,h);
+    }
+  }
+  return {cost,bad,seatsBad};
+}
+
+function arrange(){
+  const size=S.rows*S.cols, P=pairs();
+  const locked=S.lock.filter(i=>S.seats[i]>0&&S.seats[i]<=S.count);
+  const taken=new Set(locked.map(i=>S.seats[i]));
+  const rest=[]; for(let n=1;n<=S.count;n++) if(!taken.has(n)) rest.push(n);
+  const free=[]; for(let i=0;i<size;i++) if(!S.off.includes(i)&&!locked.includes(i)) free.push(i);
+  if(rest.length>free.length) return say(`座位不夠：還有 ${rest.length} 人，只剩 ${free.length} 個位子，請增加排或行`);
+  // 空位留在後面：由前往後取需要的位子（同一排內隨機）
+  const use=free.map(i=>[rc(i)[0]+Math.random(),i]).sort((a,b)=>a[0]-b[0]).slice(0,rest.length).map(x=>x[1]);
+  let best=null, bestCost=Infinity;
+  for(let round=0;round<8&&bestCost>0;round++){
+    const list=rest.slice();
+    for(let i=list.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]]}
+    const seats=Array(size).fill(0);
+    locked.forEach(i=>seats[i]=S.seats[i]); use.forEach((i,k)=>seats[i]=list[k]);
+    let cost=check(seats,P).cost, temp=3000;
+    // 模擬退火：不斷嘗試對調兩個位子
+    for(let t=0;t<6000&&cost>0&&use.length>1;t++){
+      const a=use[Math.floor(Math.random()*use.length)], b=use[Math.floor(Math.random()*use.length)];
+      if(a===b) continue;
+      [seats[a],seats[b]]=[seats[b],seats[a]];
+      const c=check(seats,P).cost;
+      if(c<=cost||Math.random()<Math.exp((cost-c)/temp)) cost=c; else [seats[a],seats[b]]=[seats[b],seats[a]];
+      temp=Math.max(1,temp*.999);
+    }
+    if(cost<bestCost){bestCost=cost;best=seats.slice()}
+  }
+  S.seats=best; pick=null; save(); draw(); say('');
+}
+
+function draw(){
+  const size=S.rows*S.cols, {bad,seatsBad}=check(S.seats,pairs());
+  const g=$('grid'); g.style.gridTemplateColumns=`repeat(${S.cols},minmax(0,1fr))`; g.innerHTML='';
+  const order=[...Array(size).keys()]; if(S.flip) order.reverse();
+  for(const i of order){
+    const b=document.createElement('button'), n=S.seats[i]||0, off=S.off.includes(i);
+    b.dataset.i=i;
+    b.textContent=off?'✕':n?(S.lock.includes(i)?'🔒 ':'')+who(n):'空位';
+    b.className=[off&&'off',!n&&!off&&'empty',pick===i&&'pick',seatsBad.has(i)&&'bad'].filter(Boolean).join(' ');
+    if(n&&!off){
+      const p=S.people[n-1], s=document.createElement('small');
+      s.textContent=[p.h&&p.h+'cm',p.eye&&'👓',{front:'前排',back:'後排',side:'靠邊'}[p.need]].filter(Boolean).join(' ');
+      b.appendChild(s);
+    }
+    b.onclick=()=>tap(i);
+    g.appendChild(b);
+  }
+  const board=$('board'); S.flip?g.after(board):g.before(board);
+  const placed=S.seats.some(Boolean);
+  $('report').textContent=!placed?'':bad.length?'⚠️ 沒有符合的規則：'+bad.join('；'):'✅ 前排、後排、靠邊、不相鄰的條件都符合';
+}
+function tap(i){
+  if(mode==='off'){
+    if(S.off.includes(i)) S.off=S.off.filter(x=>x!==i);
+    else{S.off.push(i); S.seats[i]=0; S.lock=S.lock.filter(x=>x!==i); say('已調整座位，請重新「隨機排座位」');}
+  }else if(mode==='lock'){
+    if(!S.seats[i]) return say('要先排好座位，才能固定');
+    S.lock=S.lock.includes(i)?S.lock.filter(x=>x!==i):[...S.lock,i];
+  }else{
+    if(S.off.includes(i)) return;
+    if(pick===null){pick=i; return draw()}
+    [S.seats[pick],S.seats[i]]=[S.seats[i]||0,S.seats[pick]||0];
+    S.lock=S.lock.filter(x=>x!==i&&x!==pick); pick=null;
+  }
+  save(); draw();
+}
+
+function table(){
+  while(S.people.length<S.count) S.people.push(person());
+  const body=$('people'); body.innerHTML='';
+  S.people.slice(0,S.count).forEach((p,k)=>{
+    const tr=body.insertRow();
+    tr.insertCell().textContent=k+1;
+    const add=(el,prop,key,label)=>{
+      el[prop]=p[key]; el.setAttribute('aria-label',`${k+1} 號 ${label}`);
+      el.onchange=()=>{p[key]=el[prop];save();draw()}; tr.insertCell().appendChild(el);
+    };
+    const name=document.createElement('input'); name.size=8; add(name,'value','name','姓名');
+    const h=document.createElement('input'); h.type='number'; h.min=80; h.max=200; add(h,'value','h','身高');
+    const eye=document.createElement('input'); eye.type='checkbox'; add(eye,'checked','eye','視力');
+    const need=document.createElement('select');
+    for(const [v,t] of [['','無'],['front','坐前排（聽力、專注等）'],['back','坐後排'],['side','靠邊（方便進出）']]) need.add(new Option(t,v));
+    add(need,'value','need','特殊需求');
+  });
+}
+
+for(const [id,a,z] of [['count',1,60],['rows',1,10],['cols',1,10],['front',1,10]]){
+  $(id).value=S[id];
+  $(id).onchange=e=>{
+    const v=clamp(e.target.value,a,z,S[id]); e.target.value=S[id]=v;
+    // 教室大小或人數改變，舊座位表作廢
+    if(id!=='front'){S.seats=[];S.lock=[];pick=null; if(id!=='count') S.off=[]}
+    table(); save(); draw();
+  };
+}
+$('near').value=S.near; $('near').onchange=e=>{S.near=e.target.value;save();draw()};
+$('byHeight').checked=S.byHeight; $('byHeight').onchange=e=>{S.byHeight=e.target.checked;save()};
+$('apart').value=S.apart; $('apart').oninput=e=>{S.apart=e.target.value;save();draw()};
+$('go').onclick=arrange;
+$('print').onclick=()=>print();
+$('flip').onclick=()=>{S.flip=!S.flip;save();draw()};
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{
+  mode=b.dataset.m; pick=null;
+  document.querySelectorAll('[data-m]').forEach(x=>x.classList.toggle('on',x===b)); draw();
+});
+table(); draw();
+</script>
+</body>
+</html>
